@@ -1,0 +1,165 @@
+"""Single-instance API. Next.js signs chat-specific requests after checking ownership."""
+
+import os
+import re
+import time
+import hashlib
+import shutil
+import threading
+from contextlib import asynccontextmanager
+from dotenv import load_dotenv
+
+load_dotenv()
+import jwt
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
+from storage import ROOT, put, restore, erase
+from uploads import pages
+from worker import Worker
+
+worker = Worker()
+lock = threading.Lock()
+
+
+@asynccontextmanager
+async def lifespan(app):
+    yield
+    worker.stop()
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[os.getenv("WEB_ORIGIN", "http://localhost:3000")],
+    allow_methods=["POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+
+def secret():
+    key = os.getenv("SERVICE_SECRET", "")
+    if len(key) < 32:
+        raise HTTPException(503, "Configure SERVICE_SECRET.")
+    return key
+
+
+def claims(request, operation):
+    try:
+        data = jwt.decode(
+            request.headers.get("authorization", "").removeprefix("Bearer "),
+            secret(),
+            algorithms=["HS256"],
+            options={"require": ["exp", "chat", "op"]},
+        )
+        if data["op"] != operation or not re.fullmatch("[a-f0-9]{24}", data["chat"]):
+            raise jwt.InvalidTokenError()
+        return data
+    except jwt.InvalidTokenError:
+        raise HTTPException(401, "Permission expired. Try again.")
+
+
+@app.get("/health")
+def health():
+    return {"ok": True}
+
+
+def save(data, body):
+    name = data["name"]
+    digest = hashlib.sha256(body).hexdigest()
+    if digest != data["digest"]:
+        raise HTTPException(400, "Upload changed. Retry.")
+    try:
+        count = pages(name, body)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)[:130])
+    except Exception:
+        raise HTTPException(400, "Unreadable or damaged file.")
+    if count > data["pages"]:
+        raise HTTPException(400, "This file exceeds the remaining page limit.")
+    chat = data["chat"]
+    with lock:
+        if (ROOT / (chat + ".deleted")).exists() or data["exp"] < time.time():
+            raise HTTPException(410, "Upload expired.")
+        path = ROOT / chat / "uploads" / digest
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+        put(path)
+    file = dict(name=name, size=len(body), pages=count, digest=digest)
+    return {
+        "receipt": jwt.encode(
+            dict(op="receipt", chat=chat, file=file, exp=int(time.time()) + 300),
+            secret(),
+            algorithm="HS256",
+        )
+    }
+
+
+@app.post("/upload")
+async def upload(request: Request):
+    data = claims(request, "upload")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > data["bytes"]:
+            raise HTTPException(413, "Upload is too large.")
+        body.extend(chunk)
+    return await run_in_threadpool(save, data, bytes(body))
+
+
+@app.post("/ask")
+def ask(request: Request, body: dict):
+    data = claims(request, "ask")
+    if not (os.getenv("AI_API_KEY") or os.getenv("GROQ_API_KEY")):
+        raise HTTPException(503, "Configure the AI key on the Python service.")
+    chat = data["chat"]
+    if not lock.acquire(timeout=4):
+        raise HTTPException(429, "The document worker is busy. Try again shortly.")
+    try:
+        root = ROOT / chat
+        version = hashlib.sha256(str(body["files"]).encode()).hexdigest()[:20]
+        folder = root / version
+        dest = folder / "mydir"
+        dest.mkdir(parents=True, exist_ok=True)
+        for file in body["files"]:
+            if (
+                not re.fullmatch("[a-f0-9]{64}", file["digest"])
+                or not re.fullmatch(r"[\w ()+.,-]{1,150}", file["name"])
+                or file["name"].startswith(".")
+            ):
+                raise HTTPException(400, "Invalid file.")
+            original = root / "uploads" / file["digest"]
+            restore(original)
+            if not (dest / file["name"]).exists():
+                shutil.copyfile(original, dest / file["name"])
+        snapshot = folder / "chunks.json"
+        if not snapshot.exists() and body.get("indexed"):
+            restore(snapshot, optional=True)
+        worker.start(folder)
+        if not body.get("indexed"):
+            put(snapshot)
+        return worker.ask(body["query"], body["history"])
+    except (RuntimeError, TimeoutError, EOFError, OSError) as exc:
+        print(
+            "Worker failure",
+            type(exc).__name__,
+            str(exc) if isinstance(exc, RuntimeError) else "",
+        )
+        worker.stop()
+        raise HTTPException(
+            503,
+            "Processing failed. Check the document and AI service quota, then retry.",
+        )
+    finally:
+        lock.release()
+
+
+@app.post("/remove")
+def remove(request: Request):
+    chat = claims(request, "remove")["chat"]
+    with lock:
+        ROOT.mkdir(parents=True, exist_ok=True)
+        (ROOT / (chat + ".deleted")).touch()
+        if worker.folder and worker.folder.parent == ROOT / chat:
+            worker.stop()
+        erase(chat)
+    return {"removed": True}

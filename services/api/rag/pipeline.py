@@ -1,4 +1,7 @@
 """One knowledge base per worker process and working directory."""
+
+import json
+from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage
 from .answer import answer
 from .chunks import prepare
@@ -11,12 +14,28 @@ from .vectors import dense_index
 
 
 class KnowledgeBase:
-    def __init__(self, folder="mydir"):
+    def __init__(self, folder="mydir", snapshot=None):
         table_documents.clear()
-        documents = load_folder(folder)
-        self.chunks = prepare(documents)
+        if snapshot and snapshot.exists():
+            self.chunks = [
+                Document(**entry) for entry in json.loads(snapshot.read_text("utf8"))
+            ]
+        else:
+            self.chunks = prepare(load_folder(folder, strict=bool(snapshot)))
         if not self.chunks:
             raise ValueError("No readable content found")
+        if snapshot and not snapshot.exists():
+            tmp = snapshot.with_suffix(".tmp")
+            tmp.write_text(
+                json.dumps(
+                    [
+                        {"page_content": d.page_content, "metadata": d.metadata}
+                        for d in self.chunks
+                    ]
+                ),
+                "utf8",
+            )
+            tmp.replace(snapshot)
         self.by_id = {c.metadata.get("stable_id"): c for c in self.chunks}
         self.parents = parents(self.chunks)
         self.bm25 = lexical_index(self.chunks)
@@ -24,7 +43,9 @@ class KnowledgeBase:
 
     def ask(self, query, history):
         messages = [
-            (HumanMessage if item["role"] == "user" else AIMessage)(content=item["text"])
+            (HumanMessage if item["role"] == "user" else AIMessage)(
+                content=item["text"]
+            )
             for item in history[-20:]
         ]
         docs = search(query, self.retriever, self.bm25, self.chunks)

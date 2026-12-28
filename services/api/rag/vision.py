@@ -10,7 +10,6 @@ import base64
 import os
 
 
-
 def classify_image_type(image_path: str) -> tuple[str, str]:
     """
     Two-stage classification.

@@ -143,9 +143,6 @@ def extract_metadata(text):
     return metadata
 
 
-
-
-
 def metadata_search(query, chunks):
 
     query_lower = query.lower()

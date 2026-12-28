@@ -129,7 +129,7 @@ def load_file(file_path):
     return docs
 
 
-def load_folder(folder_path):
+def load_folder(folder_path, strict=False):
 
     all_documents = []
 
@@ -170,10 +170,18 @@ def load_folder(folder_path):
                 print(f"\nLoading {file}")
 
                 docs = load_file(file_path)
+                if (
+                    strict
+                    and not any(d.page_content.strip() for d in docs)
+                    and not table_documents
+                ):
+                    raise ValueError("No readable content")
 
                 all_documents.extend(docs)
 
             except Exception as e:
+                if strict:
+                    raise
 
                 print(f"Failed: {file} -> {e}")
 
