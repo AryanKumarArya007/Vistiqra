@@ -16,3 +16,4 @@ mydir/
 .test-data/
 .pytest_cache/
 .ruff_cache/
+next-env.d.ts
