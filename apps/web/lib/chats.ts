@@ -1,0 +1,139 @@
+import { ObjectId, MongoServerError } from "mongodb";
+import { connect } from "./auth";
+import { ticket } from "./tickets";
+const number = (name: string, n: number) => Number(process.env[name]) || n;
+export const limits = {
+  files: number("MAX_FILES", 3),
+  bytes: number("MAX_BYTES", 10000000),
+  pages: number("MAX_PAGES", 50),
+  saved: number("MAX_CHATS", 10),
+  guest: number("GUEST_QUESTIONS", 10),
+  user: number("ACCOUNT_QUESTIONS", 30),
+  daily: number("DAILY_QUESTIONS", 200),
+  uploads: number("DAILY_UPLOADS", 60),
+};
+export type Attachment = {
+  name: string;
+  size: number;
+  pages: number;
+  digest: string;
+};
+export type Message = {
+  role: "user" | "assistant";
+  text: string;
+  raw?: string;
+};
+export type Chat = {
+  owner: string;
+  title: string;
+  slot?: number;
+  expires?: Date;
+  updated: Date;
+  files: Attachment[];
+  messages: Message[];
+  indexed: boolean;
+  removing?: boolean;
+};
+export const chats = () => connect().db.collection<Chat>("chats");
+export const api = () => process.env.API_URL || "http://localhost:8000";
+export class Problem extends Error {
+  constructor(
+    message: string,
+    public status = 400,
+  ) {
+    super(message);
+  }
+}
+export function publicChat(chat: Chat & { _id: ObjectId }) {
+  return {
+    id: chat._id,
+    title: chat.title,
+    guest: !!chat.expires,
+    expires: chat.expires,
+    files: chat.files.map(({ name, size, pages }) => ({ name, size, pages })),
+    messages: chat.messages.map(({ role, text }) => ({ role, text })),
+  };
+}
+let indices: Promise<unknown> | undefined;
+export async function indexes() {
+  await (indices ??= Promise.all([
+    chats().createIndex(
+      { owner: 1, slot: 1 },
+      { unique: true, partialFilterExpression: { slot: { $exists: true } } },
+    ),
+    chats().createIndex({ expires: 1 }),
+    connect()
+      .db.collection("usage")
+      .createIndex({ until: 1 }, { expireAfterSeconds: 0 }),
+  ]).catch((e) => {
+    indices = undefined;
+    throw e;
+  }));
+}
+export async function saveSlot(
+  owner: string,
+  save: (slot: number) => Promise<void>,
+) {
+  for (let slot = 0; slot < limits.saved; slot++) {
+    try {
+      await save(slot);
+      return;
+    } catch (e) {
+      if (!(e instanceof MongoServerError && e.code === 11000)) throw e;
+    }
+  }
+  throw new Problem(
+    "Your saved chats are full. Delete a chat to free a slot.",
+    409,
+  );
+}
+export async function quota(key: string, limit: number, guest = false) {
+  const usage = connect().db.collection<{
+    _id: string;
+    until: Date;
+    count: number;
+  }>("usage");
+  const now = Date.now(),
+    until = new Date(
+      guest ? now + 3600000 : (Math.floor(now / 86400000) + 1) * 86400000,
+    );
+  const _id = key + (guest ? "" : until.toISOString());
+  if (guest) await usage.deleteOne({ _id, until: { $lte: new Date() } });
+  const item = await usage.findOneAndUpdate(
+    { _id },
+    { $inc: { count: 1 }, $set: { until } },
+    { upsert: true, returnDocument: "after" },
+  );
+  if (item && item.count > limit)
+    throw new Problem(
+      guest
+        ? "Guest limit reached. Sign in to continue or wait an hour."
+        : "Daily limit reached. Try again after midnight UTC.",
+      429,
+    );
+  return async () => {
+    await usage.updateOne({ _id }, { $inc: { count: -1 } });
+  };
+}
+export async function python(op: string, id: string, body: object = {}) {
+  const response = await fetch(api() + "/" + op, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + ticket(op, id),
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(265000),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data)
+    throw new Problem(
+      data?.detail || "The document service is starting. Retry in a moment.",
+      503,
+    );
+  return data;
+}
+export async function purge(id: ObjectId) {
+  await python("remove", String(id));
+  await chats().deleteOne({ _id: id, removing: true });
+}

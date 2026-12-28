@@ -1,0 +1,250 @@
+import { cookies } from "next/headers";
+import { ObjectId } from "mongodb";
+import { createHash, randomBytes } from "node:crypto";
+import { configured, connect, emailReady, google } from "@/lib/auth";
+import { ticket, verify } from "@/lib/tickets";
+import {
+  api,
+  limits,
+  indexes,
+  chats,
+  publicChat,
+  Problem,
+  purge,
+  python,
+  quota,
+  saveSlot,
+  type Chat,
+  type Attachment,
+} from "@/lib/chats";
+
+export const maxDuration = 300;
+const json = Response.json.bind(Response);
+export async function POST(request: Request) {
+  try {
+    if (
+      request.headers.get("content-type") !== "application/json" ||
+      (request.headers.get("origin") &&
+        request.headers.get("origin") !==
+          new URL(process.env.BETTER_AUTH_URL || request.url).origin)
+    )
+      throw new Problem("Invalid request origin.", 403);
+    const { op, id, name, query, digest, receipt } = await request.json();
+    const config = { google, emailReady, limits, configured: configured() };
+    if (!configured()) {
+      if (op === "init") return json({ ...config, user: null, recent: [] });
+      throw new Problem(
+        "Add MongoDB and Better Auth settings in apps/web/.env to start chatting.",
+        503,
+      );
+    }
+    const jar = await cookies();
+    let token = jar.get("vistiqra-guest")?.value;
+    if (!token) {
+      token = randomBytes(32).toString("hex");
+      jar.set("vistiqra-guest", token, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.BETTER_AUTH_URL?.startsWith("https"),
+        path: "/",
+        maxAge: 86400,
+      });
+    }
+    const guest = "guest:" + createHash("sha256").update(token).digest("hex");
+    const session = await connect().auth.api.getSession({
+      headers: request.headers,
+    });
+    const user = session?.user,
+      owner = user ? "user:" + user.id : guest;
+    const now = new Date(),
+      expires = new Date(+now + 3600000);
+    await indexes();
+    const collection = chats();
+    if (op === "init") {
+      const recent = user
+        ? await collection
+            .find(
+              { owner, removing: { $ne: true } },
+              { projection: { title: 1 } },
+            )
+            .sort({ updated: -1 })
+            .toArray()
+        : [];
+      return json({
+        ...config,
+        user: user ? { name: user.name, email: user.email } : null,
+        recent: recent.map((c) => ({ id: c._id, title: c.title })),
+      });
+    }
+    if (op === "new") {
+      await quota("create:" + owner, 50);
+      const chat: Chat & { _id: ObjectId } = {
+        _id: new ObjectId(),
+        owner,
+        title: "New chat",
+        updated: now,
+        files: [],
+        messages: [],
+        indexed: false,
+      };
+      if (user)
+        await saveSlot(owner, async (slot) => {
+          await collection.insertOne({ ...chat, slot });
+        });
+      else {
+        chat.expires = expires;
+        await collection.insertOne(chat);
+      }
+      return json(publicChat(chat));
+    }
+    if (typeof id !== "string" || !ObjectId.isValid(id))
+      throw new Problem("Invalid chat.");
+    const _id = new ObjectId(id);
+    const access = {
+      _id,
+      owner: { $in: [owner, guest] },
+      removing: { $ne: true },
+      $or: [{ expires: { $exists: false } }, { expires: { $gt: now } }],
+    };
+    const chat = await collection.findOne(access);
+    if (!chat) throw new Problem("Chat unavailable or expired.", 404);
+    const temporary = chat.owner === guest;
+    const activity = { updated: now, ...(temporary ? { expires } : {}) };
+    const update = async (fields: Partial<Chat>) => {
+      const result = await collection.findOneAndUpdate(
+        { ...access, owner: chat.owner, updated: chat.updated },
+        { $set: { ...activity, ...fields } },
+        { returnDocument: "after" },
+      );
+      if (!result) throw new Problem("Chat changed. Reload to continue.", 409);
+      return json(publicChat(result));
+    };
+    switch (op) {
+      case "open":
+        return temporary ? update({}) : json(publicChat(chat));
+      case "delete": {
+        const removed = await collection.updateOne(
+          { ...access, owner: chat.owner },
+          { $set: { removing: true }, $unset: { slot: 1 } },
+        );
+        if (removed.modifiedCount) await purge(_id);
+        return json({ ok: true });
+      }
+      case "save": {
+        if (!user) throw new Problem("Sign in first.", 401);
+        if (!temporary) return json(publicChat(chat));
+        await saveSlot(owner, async (slot) => {
+          const r = await collection.updateOne(
+            { ...access, owner: guest },
+            { $set: { owner, slot, updated: now }, $unset: { expires: 1 } },
+          );
+          if (!r.modifiedCount)
+            throw new Problem("Chat already saved or expired.", 409);
+        });
+        return json(publicChat({ ...chat, owner, expires: undefined }));
+      }
+      case "rename":
+        if (typeof name === "string" && name.trim())
+          return update({ title: name.trim().slice(0, 80) });
+        break;
+      case "upload":
+      case "attach": {
+        const file =
+          op === "attach"
+            ? (verify(String(receipt), "receipt", id)?.file as Attachment)
+            : undefined;
+        const filename = file?.name ?? name,
+          hash = file?.digest ?? digest;
+        if (op === "attach" && !file) throw new Problem("Upload expired.");
+        if (
+          typeof filename !== "string" ||
+          typeof hash !== "string" ||
+          !/^[a-f0-9]{64}$/.test(hash)
+        )
+          throw new Problem("Invalid file.");
+        if (
+          chat.files.some(
+            (f) =>
+              f.digest === hash ||
+              f.name.toLowerCase() === filename.toLowerCase(),
+          )
+        )
+          throw new Problem("File or filename already in this chat.");
+        const bytes = limits.bytes - chat.files.reduce((n, f) => n + f.size, 0),
+          pages = limits.pages - chat.files.reduce((n, f) => n + f.pages, 0);
+        if (
+          chat.files.length >= limits.files ||
+          bytes < (file?.size || 1) ||
+          pages < (file?.pages || 1)
+        )
+          throw new Problem("Chat upload limit reached.");
+        if (file)
+          return update({
+            files: [...chat.files, file],
+            indexed: false,
+            title: chat.title === "New chat" ? filename : chat.title,
+          });
+        await quota("uploads", limits.uploads);
+        return json({
+          url: api() + "/upload",
+          token: ticket("upload", id, {
+            name: filename,
+            digest: hash,
+            bytes,
+            pages,
+          }),
+        });
+      }
+      case "ask": {
+        if (
+          typeof query !== "string" ||
+          !query.trim() ||
+          query.length > 3000 ||
+          !chat.files.length
+        )
+          throw new Problem("Attach a document and enter a question.");
+        const refund = await quota(
+          chat.owner,
+          temporary ? limits.guest : limits.user,
+          temporary,
+        );
+        let globalRefund;
+        try {
+          globalRefund = await quota("questions", limits.daily);
+          const history = chat.messages
+            .slice(-20)
+            .map((m) => ({ role: m.role, text: m.raw || m.text }));
+          const result = await python("ask", id, {
+            query,
+            history,
+            files: chat.files,
+            indexed: chat.indexed,
+          });
+          return await update({
+            indexed: true,
+            messages: [
+              ...chat.messages,
+              { role: "user", text: query },
+              { role: "assistant", text: result.text, raw: result.raw },
+            ],
+          });
+        } catch (e) {
+          await refund();
+          await globalRefund?.();
+          throw e;
+        }
+      }
+    }
+    throw new Problem("Invalid action.");
+  } catch (e) {
+    return json(
+      {
+        error:
+          e instanceof Problem
+            ? e.message
+            : "Service unavailable. Check the server settings and retry.",
+      },
+      { status: e instanceof Problem ? e.status : 503 },
+    );
+  }
+}
