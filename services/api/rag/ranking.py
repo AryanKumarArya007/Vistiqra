@@ -24,9 +24,7 @@ def rank(query, docs, stable_id_to_chunk, parent_store):
 
     ranked_docs = sorted(zip(docs, scores), key=lambda x: x[1], reverse=True)
 
-    # ==============================================================
     # PARENT-CHILD + NEIGHBOR RETRIEVAL
-    # ==============================================================
     # 1. Swap each top-5 child chunk → its parent (full page).
     # 2. For vision/diagram pages, also pull the prev and next PAGE
     #    neighbors so multi-page diagrams land together in context.
@@ -38,7 +36,6 @@ def rank(query, docs, stable_id_to_chunk, parent_store):
     must_include_keys = set()
 
     for doc, score in ranked_docs[:5]:
-
         # --- 1. Parent retrieval ---
         parent = get_parent_page(doc, parent_store)
         parent_key = get_dedup_key(parent)

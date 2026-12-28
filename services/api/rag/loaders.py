@@ -81,7 +81,6 @@ def _load_file_uncached(file_path):
     filename = os.path.basename(file_path)
 
     for doc in docs:
-
         doc.metadata["source_file"] = filename
 
         doc.metadata["source_path"] = file_path
@@ -155,9 +154,7 @@ def load_folder(folder_path, strict=False):
     }
 
     for root, dirs, files in os.walk(folder_path):
-
         for file in files:
-
             extension = os.path.splitext(file)[1].lower()
 
             if extension not in supported_extensions:

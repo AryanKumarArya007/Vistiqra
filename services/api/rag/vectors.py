@@ -39,7 +39,6 @@ def dense_index(chunks):
         shutil.rmtree(CHROMA_DB_DIR)
 
     if os.path.exists(CHROMA_DB_DIR) and os.listdir(CHROMA_DB_DIR):
-
         print("Existing Chroma database found")
 
         vectorstore = Chroma(
@@ -53,7 +52,6 @@ def dense_index(chunks):
         ]
 
         if new_chunks:
-
             new_file_count = len({c.metadata.get("file_hash") for c in new_chunks})
 
             print(

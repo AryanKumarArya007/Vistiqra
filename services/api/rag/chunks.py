@@ -48,7 +48,6 @@ def chunk_single_document(doc):
 
     # FIX 3: Always store full Vision output as summary chunk
     if is_vision:
-
         summary_chunk = Document(
             page_content=doc.page_content,
             metadata={
@@ -59,10 +58,6 @@ def chunk_single_document(doc):
                 "is_summary_chunk": True,
                 "chunk_type": "vision_summary",
                 "parent_id": f"{doc.metadata.get('source_file', 'Unknown')}::{page_no}",
-                # "parent_id": (
-                #     doc.metadata.get("source_file", "Unknown"),
-                #     page_no
-                # )
             },
         )
 
@@ -87,11 +82,6 @@ def chunk_single_document(doc):
         chunk.metadata["sheet_name"] = doc.metadata.get("sheet_name", "")
         chunk.metadata["parent_id"] = f"{chunk.metadata['source_file']}::{page_no}"
 
-        # chunk.metadata["parent_id"] = (
-        #     chunk.metadata["source_file"],
-        #     page_no
-        # )
-
         local_chunks.append(chunk)
 
     # Bake in cleaning + metadata now, so what gets cached is the
@@ -113,7 +103,6 @@ def prepare(documents):
     chunks = []
 
     for file_hash, file_docs in docs_by_file.items():
-
         cache_path = os.path.join(CHUNK_CACHE_DIR, f"{file_hash}.pkl")
 
         cached_chunks = load_pickle_cache(cache_path)
@@ -140,9 +129,7 @@ def prepare(documents):
 
         chunks.extend(file_chunks)
 
-    # ==============================================================
     # TABLE ROW DOCUMENT MERGE
-    # ==============================================================
     # Appends per-row table Documents into the main chunks list exactly
     # once; stable_ids are assigned here so neighbor-retrieval and dedup
     # logic work correctly across runs (table rows have no sequential neighbor).
@@ -152,7 +139,6 @@ def prepare(documents):
     table_row_counter = {}
 
     for table_doc in table_documents:
-
         table_doc.metadata["start_page"] = table_doc.metadata["page"]
 
         table_doc.metadata["end_page"] = table_doc.metadata["page"]
@@ -165,13 +151,11 @@ def prepare(documents):
         chunks.append(table_doc)
 
     for i, chunk in enumerate(chunks):
-
         chunk.page_content = clean_text(chunk.page_content)
 
         chunk.metadata["chunk_id"] = i
 
         if "tags" not in chunk.metadata:
-
             chunk.metadata.update(extract_metadata(chunk.page_content))
 
     print("Chunks cleaned of invalid unicode")

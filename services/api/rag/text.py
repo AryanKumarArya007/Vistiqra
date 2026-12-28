@@ -11,7 +11,6 @@ import xml.etree.ElementTree as ET
 def load_txt(txt_path):
 
     with open(txt_path, "r", encoding="utf-8") as f:
-
         text = f.read()
 
     return [Document(page_content=text, metadata={"source": txt_path, "page": 0})]
@@ -39,12 +38,10 @@ def load_csv(csv_path):
 
     # ── 1. Per-row Documents (go into table_documents for metadata search) ──
     for row_idx, row in df.iterrows():
-
         row_parts = []
         dynamic_meta = {}
 
         for col_idx, col in enumerate(headers):
-
             value = str(row[col]).strip()
             row_parts.append(f"{col}: {value}")
 
@@ -91,7 +88,6 @@ def load_csv(csv_path):
     total_rows = len(df)
 
     for batch_start in range(0, total_rows, ROW_BATCH_SIZE):
-
         batch_df = df.iloc[batch_start : batch_start + ROW_BATCH_SIZE]
 
         # Header row repeated in each batch so every chunk is self-contained
@@ -126,7 +122,6 @@ def load_csv(csv_path):
 def load_html(html_path):
 
     with open(html_path, "r", encoding="utf-8") as f:
-
         soup = BeautifulSoup(f, "html.parser")
 
     text = soup.get_text(separator="\n")
@@ -148,7 +143,6 @@ def load_xml(xml_path):
 def load_json(json_path):
 
     with open(json_path, "r", encoding="utf-8") as f:
-
         data = json.load(f)
 
     text = json.dumps(data, indent=2)

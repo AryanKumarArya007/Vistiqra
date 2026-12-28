@@ -19,34 +19,24 @@ def load_docx(docx_path):
 
     # paragraphs
     for para in doc.paragraphs:
-
         if para.text.strip():
-
             text.append(para.text)
 
     # tables
     for table in doc.tables:
-
         for row in table.rows:
-
             row_text = []
 
             for cell in row.cells:
-
                 if cell.text.strip():
-
                     row_text.append(cell.text.strip())
 
             if row_text:
-
                 text.append(" | ".join(row_text))
 
-    # =====================================
     # IMAGE OCR
-    # =====================================
 
     for rel in doc.part.rels.values():
-
         try:
 
             if "image" not in rel.target_ref:
@@ -57,7 +47,6 @@ def load_docx(docx_path):
             image_path = f"temp_docx_img_" f"{hash(rel.target_ref)}.png"
 
             with open(image_path, "wb") as f:
-
                 f.write(image_bytes)
 
             smart_text = smart_image_to_text(image_path)
@@ -68,7 +57,6 @@ def load_docx(docx_path):
             os.remove(image_path)
 
         except Exception as e:
-
             print(f"DOCX image OCR failed: {e}")
 
     full_text = "\n".join(text)
@@ -85,15 +73,11 @@ def load_xlsx(xlsx_path):
     page_no = 0
 
     for sheet in workbook.worksheets:
-
         rows_text = []
 
-        # =====================================
         # CELL DATA EXTRACTION
-        # =====================================
 
         for row in sheet.iter_rows(values_only=True):
-
             row_values = []
 
             for cell in row:
@@ -101,28 +85,23 @@ def load_xlsx(xlsx_path):
 
             if any(v.strip() for v in row_values):
                 rows_text.append(" | ".join(row_values))
-        # =====================================
         # PER-ROW DOCUMENTS FOR METADATA SEARCH
-        # =====================================
         # Mirrors what create_row_documents() does for PDF tables.
         # First row is treated as the header row.
 
         all_rows = list(sheet.iter_rows(values_only=True))
 
         if len(all_rows) >= 2:
-
             headers = [
                 str(h).strip() if h is not None else f"Col{i}"
                 for i, h in enumerate(all_rows[0])
             ]
 
             for row_idx, row in enumerate(all_rows[1:], start=1):
-
                 row_text_parts = []
                 dynamic_metadata = {}
 
                 for col_idx, cell in enumerate(row):
-
                     header = (
                         headers[col_idx] if col_idx < len(headers) else f"Col{col_idx}"
                     )
@@ -173,22 +152,17 @@ def load_xlsx(xlsx_path):
                 table_documents.append(
                     Document(page_content="\n".join(row_text_parts), metadata=row_meta)
                 )
-        # =====================================
         # IMAGE OCR
-        # =====================================
 
         try:
 
             image_loader = SheetImageLoader(sheet)
 
             for row in range(1, sheet.max_row + 1):
-
                 for col in range(1, sheet.max_column + 1):
-
                     cell_ref = sheet.cell(row=row, column=col).coordinate
 
                     if image_loader.image_in(cell_ref):
-
                         image = image_loader.get(cell_ref)
 
                         image_path = f"xlsx_" f"{sheet.title}_" f"{cell_ref}.png"
@@ -203,7 +177,6 @@ def load_xlsx(xlsx_path):
                         os.remove(image_path)
 
         except Exception as e:
-
             print(f"XLSX image OCR error: {e}")
 
         sheet_text = "\n".join(rows_text)
@@ -238,7 +211,6 @@ def load_xls(xls_path):
     )
 
     for sheet_name, df in df_dict.items():
-
         df = df.fillna("")
         headers = list(df.columns)
 
@@ -262,12 +234,10 @@ def load_xls(xls_path):
 
         # ── Per-row Documents (metadata search) ──
         for row_idx, (_, row) in enumerate(df.iterrows(), start=1):
-
             row_text_parts = []
             dynamic_metadata = {}
 
             for col_idx, col in enumerate(headers):
-
                 value = str(row[col]).strip()
                 row_text_parts.append(f"{col}: {value}")
 
@@ -334,35 +304,25 @@ def load_pptx(pptx_path):
     docs = []
 
     for slide_num, slide in enumerate(prs.slides):
-
         slide_text = []
 
         for shape in slide.shapes:
-
-            # ==========================
             # NORMAL TEXT
-            # ==========================
 
             if hasattr(shape, "text"):
-
                 if shape.text.strip():
-
                     slide_text.append(shape.text)
 
-            # ==========================
             # IMAGE OCR
-            # ==========================
 
             try:
 
                 if shape.shape_type == 13:
-
                     image = shape.image
 
                     image_path = f"ppt_slide_" f"{slide_num}_" f"{id(shape)}.png"
 
                     with open(image_path, "wb") as f:
-
                         f.write(image.blob)
 
                     smart_text = smart_image_to_text(image_path)
@@ -373,7 +333,6 @@ def load_pptx(pptx_path):
                     os.remove(image_path)
 
             except Exception as e:
-
                 print(f"PPT OCR failed " f"on slide " f"{slide_num+1}: {e}")
 
         docs.append(

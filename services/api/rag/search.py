@@ -44,9 +44,7 @@ def search(query, retriever, bm25, chunks):
     retrieval_start = time.time()
 
     # FIX: .invoke() is correct for newer LangChain; .get_relevant_documents() is deprecated
-    # ==============================================================
     # VECTOR SEARCH
-    # ==============================================================
     # Runs each expanded query through the MMR Chroma retriever and
     # merges results, deduplicating by stable_id before combining.
     query_gen_start = time.time()
@@ -62,7 +60,6 @@ def search(query, retriever, bm25, chunks):
     vector_docs = []
 
     for q in generated_queries:
-
         docs_for_query = retriever.invoke(q)
 
         vector_docs.extend(docs_for_query)
@@ -70,14 +67,11 @@ def search(query, retriever, bm25, chunks):
     unique_vector_docs = {}
 
     for doc in vector_docs:
-
         unique_vector_docs[get_dedup_key(doc)] = doc
 
     vector_docs = list(unique_vector_docs.values())
 
-    # ==============================================================
     # BM25 SEARCH
-    # ==============================================================
     # Scores all chunks with the pre-built BM25 index and returns
     # the top-10 lexically relevant chunks for keyword-heavy queries.
 
@@ -91,9 +85,7 @@ def search(query, retriever, bm25, chunks):
 
     bm25_docs = [chunks[i] for i in top_indices]
 
-    # ==============================================================
     # METADATA SEARCH
-    # ==============================================================
     # Applies the structured metadata scorer to catch numeric filters,
     # comparison operators, and diagram-path queries missed by dense retrieval.
 
@@ -101,9 +93,7 @@ def search(query, retriever, bm25, chunks):
 
     print(f"Metadata Results: {len(metadata_docs)}")
 
-    # ==============================================================
     # MERGE & DEDUPLICATE RESULTS
-    # ==============================================================
     # Combines vector, BM25, and metadata results into one deduplicated
     # candidate pool (capped at 70) before passing to the re-ranker.
 

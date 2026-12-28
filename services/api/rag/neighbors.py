@@ -55,15 +55,10 @@ def parents(chunks):
     _parent_candidates = {}  # key: (source_file, start_page)
 
     for c in chunks:
-
         pkey = (
             f"{c.metadata.get('source_file', '')}::{c.metadata.get('start_page', -1)}"
         )
 
-        # pkey = (
-        #     c.metadata.get("source_file", ""),
-        #     c.metadata.get("start_page", -1)
-        # )
         current = _parent_candidates.get(pkey)
         if current is None or len(c.page_content) > len(current.page_content):
             _parent_candidates[pkey] = c

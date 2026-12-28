@@ -24,7 +24,6 @@ def references(top_docs):
     citation_map = {}
 
     for i, doc in enumerate(top_docs, start=1):
-
         doc_id = f"DOC{i}"
 
         citation_map[doc_id] = {
@@ -45,19 +44,15 @@ def render(raw_answer, citation_map):
         for w in citation_warnings:
             print(" -", w)
 
-    # ==============================================================
     # CITATION — DOC ID → PAGE REFERENCE REPLACEMENT
-    # ==============================================================
     # Replaces internal [DOCn] placeholders in the LLM's answer with
     # human-readable [filename | Page X] or [filename | Pages X-Y] strings.
 
     for doc_id, info in citation_map.items():
-
         start_page = info["start_page"]
         end_page = info["end_page"]
 
         if start_page == end_page:
-
             citation = f"[{info['source_file']} | " f"Page {start_page}]"
 
         else:

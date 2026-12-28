@@ -27,19 +27,17 @@ def classify_image_type(image_path: str) -> tuple[str, str]:
     try:
         img = Image.open(image_path).convert("RGB")
 
-        # -----------------------------------------------
         # STAGE 1: Broad classification
-        # -----------------------------------------------
 
         stage1_prompt = """Look at this image carefully.
 
 Classify it into ONE of these two categories:
 
-text_image     — The image contains ONLY paragraphs of plain running text 
-                 with no tables, no diagrams, no charts, no drawings, 
+text_image     — The image contains ONLY paragraphs of plain running text
+                 with no tables, no diagrams, no charts, no drawings,
                  no logos, no photos. Pure text document pages only.
 
-visual_content — The image contains ANY of: diagrams, flowcharts, 
+visual_content — The image contains ANY of: diagrams, flowcharts,
                  charts, graphs, tables, invoices, photos, drawings,
                  UML diagrams, architecture diagrams, maps, forms,
                  or any combination of text WITH visual structure.
@@ -79,9 +77,7 @@ Reply with ONLY one word: text_image OR visual_content"""
         if broad_type == "text_image":
             return ("text_image", "plain_text")
 
-        # -----------------------------------------------
         # STAGE 2: Sub-classify the visual content
-        # -----------------------------------------------
 
         stage2_prompt = """Look at this image and classify it into ONE of these sub-types:
 
@@ -89,7 +85,7 @@ photo        — Real-world photograph (people, places, objects, machines).
                No diagrams or data visualization.
 
 diagram      — Any structural or process diagram including:
-               flowcharts, UML diagrams (use case, class, sequence, 
+               flowcharts, UML diagrams (use case, class, sequence,
                activity, state machine, component, deployment),
                ER diagrams, DFD, BPMN, swimlane, network topology,
                architecture diagrams, circuit diagrams, mind maps.
@@ -98,15 +94,15 @@ chart        — Data visualization: bar chart, line graph, pie chart,
                scatter plot, histogram, heatmap, Gantt chart,
                bubble chart, area chart, radar chart.
 
-table        — Rows and columns of structured data. Includes 
+table        — Rows and columns of structured data. Includes
                scanned tables, invoice line items, comparison tables,
                data grids, forms with fields.
 
-invoice      — A commercial document showing items, quantities, 
+invoice      — A commercial document showing items, quantities,
                prices, totals, vendor/buyer details. May contain
                both tables and text blocks.
 
-mixed        — Contains multiple types above together 
+mixed        — Contains multiple types above together
                (e.g. a page with both a diagram AND a table,
                or text with embedded charts).
 
@@ -154,12 +150,9 @@ def analyze_image_with_vision_llm(image_path: str, sub_type: str = "diagram") ->
     try:
         img = Image.open(image_path).convert("RGB")
 
-        # -----------------------------------------------
         # PHOTO → Caption prompt
-        # -----------------------------------------------
 
         if sub_type == "photo":
-
             prompt = """Describe this photograph in detail for use in a document search system.
 
 1. What is the MAIN SUBJECT of the photo?
@@ -171,12 +164,9 @@ def analyze_image_with_vision_llm(image_path: str, sub_type: str = "diagram") ->
 
 Be specific and factual. Avoid assumptions."""
 
-        # -----------------------------------------------
         # CHART → Data analysis prompt
-        # -----------------------------------------------
 
         elif sub_type == "chart":
-
             prompt = """Analyze this data visualization in detail.
 
 1. Identify the CHART TYPE (bar, line, pie, scatter, histogram, Gantt, heatmap, etc.).
@@ -190,12 +180,9 @@ Be specific and factual. Avoid assumptions."""
 
 Be thorough and precise with numbers."""
 
-        # -----------------------------------------------
         # TABLE / INVOICE → Structure extraction prompt
-        # -----------------------------------------------
 
         elif sub_type in {"table", "invoice"}:
-
             prompt = """Analyze this structured document in detail.
 
 1. Identify the DOCUMENT TYPE (invoice, data table, comparison table, form, etc.).
@@ -215,12 +202,9 @@ Be thorough and precise with numbers."""
 
 Preserve structure and numbers exactly as shown."""
 
-        # -----------------------------------------------
         # DIAGRAM → Universal diagram prompt (all types)
-        # -----------------------------------------------
 
         else:  # diagram, mixed, or any unknown visual
-
             prompt = """Analyze this diagram in complete detail.
 
 STEP 1 — IDENTIFY THE DIAGRAM TYPE:
@@ -259,9 +243,7 @@ who cannot see the image.
 
 Be thorough, precise, and structured."""
 
-        # -----------------------------------------------
         # Call Vision LLM
-        # -----------------------------------------------
 
         print(f"  [Vision] Analyzing as sub_type={sub_type}...")
 
@@ -311,12 +293,9 @@ def _smart_image_to_text_uncached(image_path: str) -> str:
 
     print(f"  [Router] broad={broad_type} | sub={sub_type}")
 
-    # -----------------------------------------------
     # PLAIN TEXT IMAGE → OCR only
-    # -----------------------------------------------
 
     if broad_type == "text_image":
-
         print(f"  [Router] Routing to OCR (plain text)")
 
         ocr_lines = lines(image_path)
@@ -327,10 +306,8 @@ def _smart_image_to_text_uncached(image_path: str) -> str:
 
         return extracted
 
-    # -----------------------------------------------
     # ALL VISUAL CONTENT → Vision LLM
     # (photos, diagrams, charts, tables, invoices, mixed)
-    # -----------------------------------------------
 
     print(f"  [Router] Routing to Vision LLM (sub_type={sub_type})")
 
@@ -339,10 +316,8 @@ def _smart_image_to_text_uncached(image_path: str) -> str:
     if result:
         return result
 
-    # -----------------------------------------------
     # VISION LLM FAILED → OCR as emergency fallback
     # (at least extract whatever text is present)
-    # -----------------------------------------------
 
     print(f"  [Router] Vision LLM failed, OCR emergency fallback")
 

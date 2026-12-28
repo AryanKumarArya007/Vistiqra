@@ -87,6 +87,5 @@ def answer(query, top_docs, chat_history):
 
     print(f"LLM Time: {time.time() - llm_start:.2f} sec")
 
-    # AFTER:
     raw_answer = response.content
     return render(raw_answer, citation_map), raw_answer

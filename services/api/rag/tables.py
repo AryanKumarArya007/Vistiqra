@@ -13,13 +13,10 @@ def detect_table_title(page_text, table_position):
     table_titles = []
 
     for line in lines:
-
         if re.match(r"Table\s+\d+", line, re.IGNORECASE):
-
             table_titles.append(line)
 
     if table_position <= len(table_titles):
-
         return table_titles[table_position - 1]
 
     return f"Table {table_position}"
@@ -36,7 +33,6 @@ def table_to_markdown(table):
     header = []
 
     for cell in table[0]:
-
         if cell is None:
             header.append("")
         else:
@@ -49,11 +45,9 @@ def table_to_markdown(table):
     # Remaining rows
 
     for row in table[1:]:
-
         row_values = []
 
         for cell in row:
-
             if cell is None:
                 row_values.append("")
             else:
@@ -78,19 +72,16 @@ def create_row_documents(
     headers = []
 
     for h in table[0]:
-
         if h is None:
             headers.append("Unknown")
         else:
             headers.append(str(h).strip())
 
     for row_idx, row in enumerate(table[1:], start=1):
-
         row_text_parts = []
         dynamic_metadata = {}
 
         for col_idx, cell in enumerate(row):
-
             header = headers[col_idx]
 
             value = ""
@@ -104,14 +95,11 @@ def create_row_documents(
 
             dynamic_metadata[f"col_{col_idx}_{clean_header}"] = value
 
-            # =========================
             # NUMERIC METADATA
-            # =========================
 
             numeric_match = re.findall(r"-?\d+(?:\.\d+)?", value)
 
             if numeric_match:
-
                 numbers = [float(x) for x in numeric_match]
 
                 dynamic_metadata[f"num_{col_idx}_count"] = len(numbers)
@@ -129,13 +117,10 @@ def create_row_documents(
         row_numbers = []
 
         for key, value in dynamic_metadata.items():
-
             if key.endswith("_values"):
-
                 nums = value.split(",")
 
                 for n in nums:
-
                     try:
                         row_numbers.append(float(n))
                     except:

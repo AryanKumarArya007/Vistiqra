@@ -5,39 +5,29 @@ def extract_metadata(text):
 
     metadata = {}
 
-    # -----------------------
     # Currency
-    # -----------------------
 
     currency_pattern = r"(₹|\$|€|Rs\.?|INR)"
 
     metadata["contains_currency"] = bool(re.search(currency_pattern, text))
 
-    # -----------------------
     # Date
-    # -----------------------
 
     date_pattern = r"\d{1,2}[/-]\d{1,2}[/-]\d{2,4}"
 
     metadata["contains_date"] = bool(re.search(date_pattern, text))
 
-    # -----------------------
     # Percentage
-    # -----------------------
 
     metadata["contains_percentage"] = bool(re.search(r"\d+\s*%", text))
 
-    # -----------------------
     # Quantity
-    # -----------------------
 
     metadata["contains_quantity"] = bool(
         re.search(r"\bqty\b|\bquantity\b", text.lower())
     )
 
-    # -----------------------
     # Table Detection
-    # -----------------------
 
     metadata["contains_table"] = text.count("|") > 3 or text.count("\t") > 3
 
@@ -52,11 +42,9 @@ def extract_metadata(text):
         sub_type_match.group(1).lower() if sub_type_match else "none"
     )
 
-    # ---------------------------------------------------
     # FIX 2: Detect which PATH/section this chunk belongs to
     # Looks for PATH A / PATH B / PATH C style labels
     # Also handles Step 1 / Step 2 / Algorithm sections
-    # ---------------------------------------------------
     diagram_path = "none"
 
     path_patterns = [
@@ -80,7 +68,6 @@ def extract_metadata(text):
     matched_paths = []
 
     for pattern, label in path_patterns:
-
         if re.search(pattern, text, re.IGNORECASE):
             matched_paths.append(label)
 
@@ -89,17 +76,13 @@ def extract_metadata(text):
 
     metadata["diagram_path"] = diagram_path
 
-    # -----------------------
     # Section Detection
-    # -----------------------
 
     lines = text.split("\n")
 
     metadata["section"] = lines[0][:100] if lines else "Unknown"
 
-    # -----------------------
     # Tags
-    # -----------------------
 
     tags = []
 
@@ -119,15 +102,12 @@ def extract_metadata(text):
     lower_text = text.lower()
 
     for word in keywords:
-
         if word in lower_text:
             tags.append(word)
 
     metadata["tags"] = tags if len(tags) > 0 else ["none"]
 
-    # -----------------------
     # Entities
-    # -----------------------
 
     entities = []
 
@@ -152,17 +132,13 @@ def metadata_search(query, chunks):
     metadata_docs = []
 
     for chunk in chunks:
-
         score = 0
 
         metadata = chunk.metadata
 
-        # --------------------
         # NUMERIC MATCH
-        # --------------------
 
         if number_query:
-
             query_num = float(number_query[0])
 
             row_min = metadata.get("row_numeric_min")
@@ -170,33 +146,21 @@ def metadata_search(query, chunks):
             row_max = metadata.get("row_numeric_max")
 
             if row_min is not None and row_max is not None:
-
                 if row_min <= query_num <= row_max:
-
                     score += 25
 
-        # --------------------
         # COLUMN NUMERIC MATCH
-        # --------------------
 
         for key, value in metadata.items():
-
             if key.startswith("col_"):
-
                 if value:
-
                     if value.lower() in query_lower:
-
                         score += 8
 
-        # --------------------
         # GREATER THAN
-        # --------------------
 
         if ">" in query or "greater than" in query_lower:
-
             if number_query:
-
                 query_num = float(number_query[0])
 
                 row_max = metadata.get("row_numeric_max")
@@ -204,14 +168,10 @@ def metadata_search(query, chunks):
                 if row_max is not None and row_max > query_num:
                     score += 15
 
-        # --------------------
         # LESS THAN
-        # --------------------
 
         if "<" in query or "less than" in query_lower:
-
             if number_query:
-
                 query_num = float(number_query[0])
 
                 row_min = metadata.get("row_numeric_min")
@@ -219,12 +179,9 @@ def metadata_search(query, chunks):
                 if row_min is not None and row_min < query_num:
                     score += 15
 
-        # --------------------
         # BETWEEN
-        # --------------------
 
         if "between" in query_lower and len(number_query) >= 2:
-
             low = float(number_query[0])
             high = float(number_query[1])
 
@@ -233,37 +190,26 @@ def metadata_search(query, chunks):
             row_max = metadata.get("row_numeric_max")
 
             if row_min is not None and row_max is not None:
-
                 if row_max >= low and row_min <= high:
-
                     score += 20
 
-        # --------------------
         # Tags
-        # --------------------
 
         for tag in metadata.get("tags", []):
-
             if tag.lower() in query_lower:
                 score += 5
 
-        # --------------------
         # Entities
-        # --------------------
 
         for entity in metadata.get("entities", []):
-
             if entity.lower() in query_lower:
                 score += 3
 
-        # --------------------
         # DIAGRAM PATH MATCH
-        # --------------------
 
         diagram_path = metadata.get("diagram_path", "none")
 
         if diagram_path != "none" and metadata.get("is_vision_content"):
-
             # Summary chunk always gets a base boost
             if metadata.get("is_summary_chunk"):
                 score += 20
@@ -284,43 +230,32 @@ def metadata_search(query, chunks):
             }
 
             for keyword, relevant_paths in path_keywords.items():
-
                 if keyword in query_lower:
-
                     for rpath in relevant_paths:
-
                         if rpath in diagram_path:
                             score += 15
                             break
 
-        # --------------------
         # Intent Keywords
-        # --------------------
 
         if "cost" in query_lower or "price" in query_lower:
-
             if metadata.get("contains_currency"):
                 score += 5
 
         if "percentage" in query_lower:
-
             if metadata.get("contains_percentage"):
                 score += 5
 
         if "date" in query_lower:
-
             if metadata.get("contains_date"):
                 score += 5
 
         if "table" in query_lower:
-
             if metadata.get("contains_table"):
                 score += 5
 
         if score > 0:
-
             if metadata.get("type") == "table_row":
-
                 print(
                     "NUMERIC MATCH:",
                     metadata.get("table_title"),
@@ -329,7 +264,6 @@ def metadata_search(query, chunks):
                 )
 
         if score > 0:
-
             metadata_docs.append((chunk, score))
 
     metadata_docs = sorted(metadata_docs, key=lambda x: x[1], reverse=True)

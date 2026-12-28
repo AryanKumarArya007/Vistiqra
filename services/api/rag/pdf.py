@@ -17,7 +17,6 @@ def load_pdf_with_ocr(pdf_path):
     pdf_plumber = pdfplumber.open(pdf_path)
 
     for page_num in range(len(pdf)):
-
         page = pdf[page_num]
 
         text = page.get_text().strip()
@@ -35,18 +34,13 @@ def load_pdf_with_ocr(pdf_path):
             f"text_chars={len(text)}"
         )
 
-        # =============================================
         # DECISION: How to process this page
-        # =============================================
 
         if has_images:
-
-            # -----------------------------------------
             # PAGE HAS IMAGES (flowchart, diagram etc.)
             # → Render full page → Vision LLM
             # Vision LLM handles both text and diagram
             # together, preserving their relationship
-            # -----------------------------------------
 
             print(f"Page {page_num+1}: " f"Images detected → Full page to Vision LLM")
 
@@ -81,7 +75,6 @@ def load_pdf_with_ocr(pdf_path):
                 )
 
                 for table_idx, table in enumerate(tables):
-
                     table_title = detect_table_title(text, table_idx + 1)
 
                     create_row_documents(
@@ -103,15 +96,11 @@ def load_pdf_with_ocr(pdf_path):
                 )
 
             except Exception as e:
-
                 print(f"Page {page_num+1}: " f"pdfplumber skipped: {e}")
 
         elif has_text:
-
-            # -----------------------------------------
             # PURE TEXT PAGE (no images)
             # → Existing pipeline: get_text + pdfplumber
-            # -----------------------------------------
 
             print(f"Page {page_num+1}: " f"Text only → existing pipeline")
 
@@ -137,7 +126,6 @@ def load_pdf_with_ocr(pdf_path):
                 print(f"Page {page_num+1}: " f"Tables Found = {len(tables)}")
 
                 for table_idx, table in enumerate(tables):
-
                     table_title = detect_table_title(text, table_idx + 1)
 
                     create_row_documents(
@@ -154,18 +142,15 @@ def load_pdf_with_ocr(pdf_path):
                         page_text += "\n\n" + markdown_table
 
             except Exception as e:
-
                 print(f"Table extraction failed " f"on page {page_num+1}: {e}")
 
         else:
 
-            # -----------------------------------------
             # SCANNED PAGE — no extractable text,
             # no embedded image objects
             # → Render full page → smart_image_to_text
             # Could be scanned text OR scanned diagram
             # smart_image_to_text classifies and routes
-            # -----------------------------------------
 
             print(f"Page {page_num+1}: " f"Scanned page → smart_image_to_text")
 
