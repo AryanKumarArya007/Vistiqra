@@ -1,0 +1,33 @@
+"""One knowledge base per worker process and working directory."""
+from langchain_core.messages import AIMessage, HumanMessage
+from .answer import answer
+from .chunks import prepare
+from .loaders import load_folder
+from .neighbors import parents
+from .ranking import rank
+from .search import lexical_index, search
+from .tables import table_documents
+from .vectors import dense_index
+
+
+class KnowledgeBase:
+    def __init__(self, folder="mydir"):
+        table_documents.clear()
+        documents = load_folder(folder)
+        self.chunks = prepare(documents)
+        if not self.chunks:
+            raise ValueError("No readable content found")
+        self.by_id = {c.metadata.get("stable_id"): c for c in self.chunks}
+        self.parents = parents(self.chunks)
+        self.bm25 = lexical_index(self.chunks)
+        self.retriever = dense_index(self.chunks)
+
+    def ask(self, query, history):
+        messages = [
+            (HumanMessage if item["role"] == "user" else AIMessage)(content=item["text"])
+            for item in history[-20:]
+        ]
+        docs = search(query, self.retriever, self.bm25, self.chunks)
+        context = rank(query, docs, self.by_id, self.parents)
+        text, raw = answer(query, context, messages)
+        return {"text": text, "raw": raw}
