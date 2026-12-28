@@ -2,7 +2,8 @@
 
 from paddleocr import PaddleOCR
 
-engine = PaddleOCR(use_angle_cls=True, lang="en")
+# Paddle 3.3's oneDNN executor can reject the text detector's PIR attributes.
+engine = PaddleOCR(use_angle_cls=True, lang="en", enable_mkldnn=False)
 
 
 def lines(path):
