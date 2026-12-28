@@ -1,0 +1,395 @@
+.workspace {
+  height: 100dvh;
+  display: flex;
+  background: #12100f;
+}
+.workspace .landscape {
+  opacity: 0.55;
+}
+.workspace aside {
+  width: 264px;
+  display: flex;
+  flex-direction: column;
+  background: #100f0eef;
+  border-right: 1px solid var(--line);
+  padding: 20px 15px;
+  flex-shrink: 0;
+}
+.row,
+.bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.workspace .brand {
+  font-size: 22px;
+  padding-left: 8px;
+}
+.workspace .brand svg {
+  width: 24px;
+}
+.icon,
+.send {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.icon svg,
+aside button svg,
+.save svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.icon:hover,
+.recents button:hover,
+.profile:hover,
+.recents .active,
+.new:hover,
+.save:hover,
+.upload:hover,
+.outlineBtn:hover {
+  background: #ffffff0e;
+  color: white;
+}
+aside button:not(.icon),
+.save,
+.upload,
+.progress,
+.attachments div,
+.outlineBtn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 11px;
+  font-size: 14px;
+  padding: 12px;
+}
+.new,
+.save,
+.upload,
+.outlineBtn {
+  border: 1px solid var(--line);
+  background: #ffffff04;
+}
+.new {
+  margin: 28px 0 36px;
+}
+aside small {
+  font-size: 10px;
+  padding: 0 12px 10px;
+}
+.recents {
+  flex: 1;
+  overflow: auto;
+  color: #c9c4bf;
+}
+.recents p {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #a39c95;
+  margin: 8px 12px;
+}
+.recents button,
+.profile {
+  width: 100%;
+}
+.recents span,
+.profile span,
+.attachments span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.profile {
+  border-top: 1px solid var(--line);
+}
+.shade {
+  display: none;
+}
+.conversation {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.bar {
+  padding: 18px 26px;
+  color: #e2dcd5;
+}
+.save,
+.upload {
+  border-radius: 30px;
+  font-size: 13px;
+  padding: 9px 14px;
+  gap: 6px;
+}
+.thread {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+.empty {
+  justify-content: center;
+  padding-bottom: 6vh;
+  overflow: auto;
+}
+.welcome {
+  text-align: center;
+  padding: 20px;
+  margin: 0 auto 14px;
+}
+.welcome svg {
+  margin: auto;
+  color: #e1c5a8;
+}
+.welcome h1 {
+  font-size: clamp(36px, 5vw, 78px);
+  margin: 20px auto;
+  letter-spacing: -0.05em;
+  transform: none;
+}
+.welcome p,
+.progress {
+  font-size: 14px;
+  color: var(--muted);
+}
+.dock {
+  width: min(760px, 94%);
+  padding: 12px 0 20px;
+}
+.composer {
+  border: 1px solid #ffffff28;
+  background: #252321f7;
+  border-radius: 26px;
+  padding: 16px;
+  box-shadow: 0 15px 55px #0003;
+}
+.composer:focus-within {
+  border-color: #ffffff48;
+}
+textarea {
+  width: 100%;
+  resize: none;
+  outline: none !important;
+  font:
+    16px/1.55 "Inter Variable",
+    sans-serif;
+  padding: 4px 5px;
+  margin-bottom: 9px;
+  field-sizing: content;
+  min-height: 56px;
+  max-height: 17vh;
+}
+.send {
+  background: white;
+  color: #141211;
+  border-radius: 50%;
+}
+.note,
+.error {
+  font-size: 12px;
+  color: #afa9a2;
+  text-align: center;
+  margin: 12px 0 0;
+  line-height: 1.5;
+}
+.note + .note {
+  margin: 3px 0;
+}
+.error {
+  color: #ffbaa1;
+  margin: 8px auto;
+}
+.attachments {
+  display: flex;
+  gap: 6px;
+  overflow: auto;
+  padding-bottom: 12px;
+}
+.attachments div {
+  background: #ffffff0b;
+  min-width: 100px;
+  max-width: 220px;
+  flex-shrink: 0;
+  font-size: 13px;
+}
+.attachments svg {
+  flex-shrink: 0;
+  color: #efc89f;
+}
+.messages {
+  width: 100%;
+  overflow: auto;
+  flex: 1;
+  scrollbar-width: thin;
+}
+.messages article {
+  max-width: min(750px, 91%);
+  margin: 24px auto;
+  font-size: 16px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.messages .user {
+  white-space: pre-wrap;
+  border-radius: 20px;
+  background: #39332e;
+  padding: 10px 18px;
+  max-width: min(74%, 590px);
+  width: fit-content;
+  margin-right: max(4.5%, (100% - 750px)/2);
+}
+.assistant > strong {
+  font-size: 13px;
+  color: #e4bf99;
+}
+.assistant :is(p, ul, ol, pre, table) {
+  margin: 12px 0;
+}
+.assistant ul,
+.assistant ol {
+  list-style: revert;
+  padding-left: 23px;
+}
+.assistant h1,
+.assistant h2,
+.assistant h3 {
+  font: 600 19px "Inter Variable";
+  margin: 18px 0;
+  letter-spacing: normal;
+  text-transform: none;
+  transform: none;
+}
+.assistant table,
+.assistant pre {
+  display: block;
+  overflow: auto;
+}
+.assistant td,
+.assistant th {
+  padding: 8px;
+  border: 1px solid var(--line);
+}
+.assistant a {
+  text-decoration: underline;
+}
+.assistant code {
+  background: #ffffff0d;
+  font-size: 14px;
+}
+.drop {
+  position: absolute;
+  inset: 14px;
+  border: 1px dashed #e4bf99;
+  background: #151312ef;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 20px;
+  pointer-events: none;
+  border-radius: 18px;
+  font-size: 22px;
+}
+.account {
+  margin: auto;
+  padding: 30px;
+  border-radius: 24px;
+  background: #1c1a19;
+  color: #fafafa;
+  border: 1px solid var(--line);
+  width: min(400px, 94vw);
+}
+.account::backdrop,
+.shade {
+  background: #0009;
+  backdrop-filter: blur(5px);
+}
+.account h2 {
+  font-size: 30px;
+  letter-spacing: -0.045em;
+  margin: 12px 0 20px;
+}
+.account form,
+.account label {
+  display: grid;
+  gap: 12px;
+}
+.account label {
+  font-size: 13px;
+  color: var(--muted);
+  gap: 6px;
+}
+.account input {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 16px;
+  color: white;
+}
+.close {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+}
+.account p,
+.account button:not(.pill) {
+  font-size: 14px;
+  color: #d3c9c0;
+  line-height: 1.6;
+}
+.account > button:last-child,
+.account p {
+  margin-top: 16px;
+}
+.outlineBtn {
+  width: 100%;
+  justify-content: center;
+  margin-bottom: 18px;
+}
+@media (max-width: 779px) {
+  .workspace aside {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 3;
+  }
+  .shade {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+  }
+  .bar {
+    padding: 10px 8px;
+    font-size: 13px;
+  }
+  .bar .icon {
+    width: 30px;
+  }
+  .welcome {
+    margin-top: auto;
+  }
+  .empty .dock {
+    margin-bottom: auto;
+  }
+  .dock {
+    padding-bottom: 12px;
+  }
+  .note {
+    font-size: 11px;
+  }
+  .save {
+    padding: 8px 10px;
+  }
+  .welcome p {
+    max-width: 320px;
+  }
+}
