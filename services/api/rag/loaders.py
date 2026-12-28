@@ -1,0 +1,180 @@
+from .cache import DOC_CACHE_DIR
+from .cache import hash_file
+from .cache import load_pickle_cache
+from .cache import save_pickle_cache
+from .office import load_doc
+from .office import load_docx
+from .office import load_pptx
+from .office import load_xls
+from .office import load_xlsx
+from .pdf import load_pdf_with_ocr
+from .tables import table_documents
+from .text import load_csv
+from .text import load_html
+from .text import load_json
+from .text import load_txt
+from .text import load_xml
+from .vision import smart_image_to_text
+from langchain_core.documents import Document
+import os
+
+
+def load_image(image_path):
+
+    print(f"  [load_image] Running smart_image_to_text on {image_path}")
+
+    text = smart_image_to_text(image_path)
+
+    return [
+        Document(
+            page_content=text,
+            metadata={"source": image_path, "page": 0, "vision_processed": True},
+        )
+    ]
+
+
+def _load_file_uncached(file_path):
+
+    extension = os.path.splitext(file_path)[1].lower()
+
+    if extension == ".pdf":
+        docs = load_pdf_with_ocr(file_path)
+
+    elif extension == ".docx":
+        docs = load_docx(file_path)
+
+    elif extension == ".doc":
+        docs = load_doc(file_path)
+
+    elif extension == ".xlsx":
+        docs = load_xlsx(file_path)
+
+    elif extension == ".xls":
+        docs = load_xls(file_path)
+
+    elif extension == ".txt":
+        docs = load_txt(file_path)
+
+    elif extension == ".csv":
+        docs = load_csv(file_path)
+
+    elif extension == ".pptx":
+        docs = load_pptx(file_path)
+
+    elif extension == ".html":
+        docs = load_html(file_path)
+
+    elif extension == ".xml":
+        docs = load_xml(file_path)
+
+    elif extension == ".json":
+        docs = load_json(file_path)
+
+    elif extension in [".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"]:
+        docs = load_image(file_path)
+
+    else:
+        return []
+
+    # add source metadata
+
+    filename = os.path.basename(file_path)
+
+    for doc in docs:
+
+        doc.metadata["source_file"] = filename
+
+        doc.metadata["source_path"] = file_path
+
+    return docs
+
+
+def load_file(file_path):
+    """
+    Cache-wrapped entry point. Keyed by the file's content hash, so an
+    unchanged file skips OCR/Vision/table-extraction entirely on every
+    run after the first. A changed file is reprocessed in full — but
+    each individual page/image inside it still hits the per-image
+    cache in smart_image_to_text() if that specific page is unchanged.
+    """
+
+    global table_documents
+
+    file_hash = hash_file(file_path)
+    cache_path = os.path.join(DOC_CACHE_DIR, f"{file_hash}.pkl")
+
+    cached = load_pickle_cache(cache_path)
+    if cached is not None:
+        print(f"  [cache] Document hit for {os.path.basename(file_path)} ({file_hash})")
+        table_documents.extend(cached["table_documents"])
+        return cached["docs"]
+
+    table_docs_before = len(table_documents)
+
+    docs = _load_file_uncached(file_path)
+
+    # Stamp the file hash onto every doc/table-row this file produced,
+    # so downstream chunking and Chroma can tell which file a chunk
+    # came from (used for per-file chunk caching and incremental embedding).
+    for doc in docs:
+        doc.metadata["file_hash"] = file_hash
+
+    for doc in table_documents[table_docs_before:]:
+        doc.metadata["file_hash"] = file_hash
+
+    file_table_docs = table_documents[table_docs_before:]
+
+    save_pickle_cache(cache_path, {"docs": docs, "table_documents": file_table_docs})
+
+    return docs
+
+
+def load_folder(folder_path):
+
+    all_documents = []
+
+    supported_extensions = {
+        ".pdf",
+        ".docx",
+        ".doc",
+        ".xlsx",
+        ".xls",
+        ".txt",
+        ".csv",
+        ".pptx",
+        ".html",
+        ".xml",
+        ".json",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".bmp",
+        ".tif",
+        ".tiff",
+        ".webp",
+    }
+
+    for root, dirs, files in os.walk(folder_path):
+
+        for file in files:
+
+            extension = os.path.splitext(file)[1].lower()
+
+            if extension not in supported_extensions:
+                continue
+
+            file_path = os.path.join(root, file)
+
+            try:
+
+                print(f"\nLoading {file}")
+
+                docs = load_file(file_path)
+
+                all_documents.extend(docs)
+
+            except Exception as e:
+
+                print(f"Failed: {file} -> {e}")
+
+    return all_documents
