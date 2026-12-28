@@ -1,0 +1,93 @@
+from .cache import FORCE_REBUILD
+from langchain_chroma import Chroma
+from langchain_huggingface import HuggingFaceEmbeddings
+import json
+import os
+import shutil
+import time
+
+CHROMA_DB_DIR = "./chroma_db_multi_docs"
+EMBEDDED_FILES_MANIFEST = os.path.join(CHROMA_DB_DIR, "embedded_files.json")
+
+
+def load_embedded_files_manifest():
+    if os.path.exists(EMBEDDED_FILES_MANIFEST):
+        try:
+            with open(EMBEDDED_FILES_MANIFEST, "r", encoding="utf-8") as f:
+                return set(json.load(f))
+        except Exception:
+            return set()
+    return set()
+
+
+def save_embedded_files_manifest(file_hashes):
+    os.makedirs(CHROMA_DB_DIR, exist_ok=True)
+    with open(EMBEDDED_FILES_MANIFEST, "w", encoding="utf-8") as f:
+        json.dump(sorted(file_hashes), f)
+
+
+def dense_index(chunks):
+    embeddings = HuggingFaceEmbeddings(
+        model_name="BAAI/bge-large-en-v1.5",
+        model_kwargs={"device": "cpu"},
+        encode_kwargs={"normalize_embeddings": True},
+    )
+
+    start = time.time()
+    if FORCE_REBUILD and os.path.exists(CHROMA_DB_DIR):
+        print("FORCE_REBUILD=True — wiping existing Chroma database")
+        shutil.rmtree(CHROMA_DB_DIR)
+
+    if os.path.exists(CHROMA_DB_DIR) and os.listdir(CHROMA_DB_DIR):
+
+        print("Existing Chroma database found")
+
+        vectorstore = Chroma(
+            persist_directory=CHROMA_DB_DIR, embedding_function=embeddings
+        )
+
+        embedded_hashes = load_embedded_files_manifest()
+
+        new_chunks = [
+            c for c in chunks if c.metadata.get("file_hash") not in embedded_hashes
+        ]
+
+        if new_chunks:
+
+            new_file_count = len({c.metadata.get("file_hash") for c in new_chunks})
+
+            print(
+                f"Embedding {len(new_chunks)} new chunks from {new_file_count} new/changed file(s)..."
+            )
+
+            vectorstore.add_documents(new_chunks)
+
+            embedded_hashes |= {c.metadata.get("file_hash") for c in new_chunks}
+
+            save_embedded_files_manifest(embedded_hashes)
+
+            print("New chunks embedded and saved")
+
+        else:
+
+            print("No new or changed files — nothing to embed")
+
+    else:
+
+        print("No database found")
+        print("Creating new Chroma database...")
+
+        vectorstore = Chroma.from_documents(
+            documents=chunks, embedding=embeddings, persist_directory=CHROMA_DB_DIR
+        )
+
+        save_embedded_files_manifest({c.metadata.get("file_hash") for c in chunks})
+
+        print("Database created and saved")
+
+    print(f"Time taken: {time.time() - start:.2f} sec")
+
+    retriever = vectorstore.as_retriever(
+        search_type="mmr", search_kwargs={"k": 15, "fetch_k": 50}
+    )
+    return retriever
