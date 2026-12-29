@@ -1,4 +1,5 @@
 from .metrics import timed
+from .cache import file_key
 from .cache import DOC_CACHE_DIR
 from .progress import report
 from .cache import hash_file
@@ -103,7 +104,9 @@ def load_file(file_path):
     global table_documents
 
     file_hash = hash_file(file_path)
-    cache_path = os.path.join(DOC_CACHE_DIR, f"{file_hash}.pkl")
+    cache_path = os.path.join(
+        DOC_CACHE_DIR, file_key(file_hash, os.path.basename(file_path)) + ".pkl"
+    )
 
     cached = load_pickle_cache(cache_path)
     if cached is not None:

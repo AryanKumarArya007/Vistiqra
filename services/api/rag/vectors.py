@@ -1,4 +1,7 @@
-from .metrics import timed
+from .metrics import timed, event
+from .cache import VECTOR_DIR, load_json_cache, save_json_cache
+from langchain_core.embeddings import Embeddings
+import hashlib
 from .cache import FORCE_REBUILD
 from langchain_chroma import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
@@ -37,9 +40,38 @@ def embedding_model():
     )
 
 
+class CachedEmbeddings(Embeddings):
+    """Share exact passage vectors within one chat, never its query or index."""
+
+    def __init__(self, model):
+        self.model = model
+
+    def embed_query(self, text):
+        return self.model.embed_query(text)
+
+    def embed_documents(self, texts):
+        paths = [
+            os.path.join(VECTOR_DIR, hashlib.sha256(t.encode()).hexdigest() + ".json")
+            for t in texts
+        ]
+        vectors = [load_json_cache(p) for p in paths]
+        missing = [
+            i
+            for i, v in enumerate(vectors)
+            if not isinstance(v, list) or len(v) != 1024
+        ]
+        event("passages", reused=len(texts) - len(missing), fresh=len(missing))
+        if missing:
+            fresh = self.model.embed_documents([texts[i] for i in missing])
+            for i, vector in zip(missing, fresh, strict=True):
+                vectors[i] = vector
+                save_json_cache(paths[i], vector)
+        return vectors
+
+
 @timed("embedding_index")
 def dense_index(chunks):
-    embeddings = embedding_model()
+    embeddings = CachedEmbeddings(embedding_model())
     # Chroma keys its client registry by path, not the current directory.
     directory = os.path.abspath(CHROMA_DB_DIR)
     start = time.time()

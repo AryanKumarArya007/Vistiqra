@@ -1,4 +1,5 @@
 from .metrics import timed
+from .cache import file_key
 from .cache import CHUNK_CACHE_DIR
 from .cache import load_pickle_cache
 from .cache import save_pickle_cache
@@ -105,7 +106,10 @@ def prepare(documents):
     chunks = []
 
     for file_hash, file_docs in docs_by_file.items():
-        cache_path = os.path.join(CHUNK_CACHE_DIR, f"{file_hash}.pkl")
+        cache_path = os.path.join(
+            CHUNK_CACHE_DIR,
+            file_key(file_hash, file_docs[0].metadata.get("source_file", "")) + ".pkl",
+        )
 
         cached_chunks = load_pickle_cache(cache_path)
 

@@ -3,9 +3,44 @@ import json
 import os
 import pickle
 
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from contextlib import contextmanager
+
+
 FORCE_REBUILD = False
 
-CACHE_DIR = "cache"
+
+def cache_directory():
+    # Relative paths follow the worker when it switches version directories.
+    root = os.getenv("VISTIQRA_CACHE")
+    if not root:
+        return "cache"
+    signature = hashlib.sha256()
+    for name in ("AI_PROVIDER", "AI_BASE_URL", "AI_VISION_MODEL"):
+        signature.update((os.getenv(name, "") + "\0").encode())
+    for path in sorted(Path(__file__).parent.glob("*.py")):
+        signature.update(path.read_bytes())
+    return os.path.join(root, signature.hexdigest()[:24])
+
+
+def file_key(content_hash, filename):
+    return content_hash + "-" + hashlib.sha256(filename.encode()).hexdigest()[:16]
+
+
+@contextmanager
+def atomic(path):
+    with NamedTemporaryFile(dir=Path(path).parent, delete=False) as tmp:
+        name = Path(tmp.name)
+    try:
+        yield name
+        name.replace(path)
+    finally:
+        name.unlink(missing_ok=True)
+
+
+CACHE_DIR = cache_directory()
+VECTOR_DIR = os.path.join(CACHE_DIR, "vectors")
 PAGE_CACHE_DIR = os.path.join(CACHE_DIR, "pages")  # per-image OCR/Vision LLM output
 DOC_CACHE_DIR = os.path.join(
     CACHE_DIR, "documents"
@@ -16,7 +51,7 @@ CHUNK_CACHE_DIR = os.path.join(
 
 
 def ensure_cache():
-    for directory in (PAGE_CACHE_DIR, DOC_CACHE_DIR, CHUNK_CACHE_DIR):
+    for directory in (VECTOR_DIR, PAGE_CACHE_DIR, DOC_CACHE_DIR, CHUNK_CACHE_DIR):
         os.makedirs(directory, exist_ok=True)
 
 
@@ -52,7 +87,7 @@ def load_json_cache(path):
 
 def save_json_cache(path, data):
     try:
-        with open(path, "w", encoding="utf-8") as f:
+        with atomic(path) as temp, open(temp, "w", encoding="utf-8") as f:
             json.dump(data, f)
     except Exception as e:
         print(f"  [cache] Failed to write {path}: {e}")
@@ -71,7 +106,7 @@ def load_pickle_cache(path):
 
 def save_pickle_cache(path, data):
     try:
-        with open(path, "wb") as f:
+        with atomic(path) as temp, open(temp, "wb") as f:
             pickle.dump(data, f)
     except Exception as e:
         print(f"  [cache] Failed to write {path}: {e}")

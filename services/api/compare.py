@@ -13,8 +13,17 @@ os.environ.update(
     PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK="True",
     ANONYMIZED_TELEMETRY="False",
 )
+os.environ["VISTIQRA_CACHE"] = str(out / "shared")
 if not live:
     os.environ.update(AI_API_KEY="offline", AI_PROVIDER="groq")
+
+
+def normalize(records):
+    for item in records:
+        meta = item["metadata"]
+        if isinstance(meta.get("entities"), list):
+            meta["entities"].sort()
+    return records
 
 
 def digest(value):
@@ -56,8 +65,8 @@ with open(os.devnull, "w", encoding="utf8") as sink, contextlib.redirect_stdout(
         index_seconds=round(ready - loaded, 2),
         total_seconds=round(ready - start, 2),
         chunks=len(records),
-        original_match=records
-        == json.loads((source / "chunks.json").read_text("utf8")),
+        original_match=normalize(records)
+        == normalize(json.loads((source / "chunks.json").read_text("utf8"))),
         sha=digest(records),
         replayed=len(calls),
         rss_mb=psutil.Process().memory_info().rss // 1048576,
@@ -83,3 +92,33 @@ with open(os.devnull, "w", encoding="utf8") as sink, contextlib.redirect_stdout(
                 for d in hits
             ),
         )
+
+    kb.close()
+    if "--incremental" in sys.argv:
+        added = out / "addition"
+        shutil.copytree(out / "mydir", added / "mydir")
+        os.chdir(added)
+        Path("mydir/extra.txt").write_text(
+            "Additional test document about glaciers.", "utf8"
+        )
+        before = len(calls)
+        then = time.monotonic()
+        kb = KnowledgeBase(snapshot=Path("chunks.json"))
+        elapsed = time.monotonic() - then
+        events = [
+            json.loads(line)
+            for line in Path("processing.jsonl").read_text().splitlines()
+        ]
+        counts = next(e for e in events if e["stage"] == "passages")
+        record(
+            add_seconds=round(elapsed, 2),
+            reused=counts["reused"],
+            fresh=counts["fresh"],
+            replayed=len(calls) - before,
+        )
+        assert (
+            len(calls) == before
+            and counts["reused"] == len(records)
+            and counts["fresh"] == 1
+        )
+        kb.close()

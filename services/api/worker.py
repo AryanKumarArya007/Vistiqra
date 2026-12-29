@@ -26,6 +26,7 @@ class WorkerFailure(RuntimeError):
 
 def run(folder, pipe):
     os.chdir(folder)
+    os.environ["VISTIQRA_CACHE"] = "../shared"
     for key in ("SERVICE_SECRET", "HF_TOKEN"):
         os.environ.pop(key, None)
     with output_sink() as sink, redirect_stdout(sink), redirect_stderr(sink):
