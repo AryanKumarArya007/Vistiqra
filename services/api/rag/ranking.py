@@ -1,4 +1,5 @@
 from .metrics import timed
+from .continuations import continuations
 from .neighbors import get_dedup_key
 from .neighbors import get_neighbor_stable_id
 from .neighbors import get_page_neighbor
@@ -86,8 +87,14 @@ def rank(query, docs, stable_id_to_chunk, parent_store):
     must_have = [d for d in sorted_candidates if get_dedup_key(d) in must_include_keys]
     rest = [d for d in sorted_candidates if get_dedup_key(d) not in must_include_keys]
 
-    top_docs = must_have + rest
-    top_docs = top_docs[:TOP_CONTEXT]
+    hits = [doc for doc, _ in ranked_docs[:5]]
+    linked = continuations(hits, stable_id_to_chunk.values())
+    linked_keys = {get_dedup_key(doc) for doc in linked}
+    top_docs = linked + [
+        doc for doc in must_have + rest if get_dedup_key(doc) not in linked_keys
+    ]
+    # Never cut a continuation or discard a ranked hit for a neighbor.
+    top_docs = top_docs[: max(TOP_CONTEXT, len(linked_keys | must_include_keys))]
     # The expanded list is in document order. Keep relevance order separately
     # so a size retry does not simply drop files later in the alphabet.
-    return top_docs, [doc for doc, _ in ranked_docs[:5]]
+    return top_docs, hits

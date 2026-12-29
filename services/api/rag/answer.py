@@ -17,6 +17,7 @@ Write clear Markdown suited to the question. Respect any format the user request
 - For explanations, use short paragraphs with one idea each. Add descriptive subheadings only when they help navigation. Leave blank lines between blocks.
 - Use descriptive Markdown links for URLs supplied by the documents. Preserve their exact destinations.
 - Keep reference IDs inline. The app displays sources separately. Never append a bibliography, source heading or filename citation.
+- Read across page breaks. For a requested table or list, combine all relevant continuation blocks in page order. Include every matching row once, even when the heading appears only on the first page. Cite each row's own page. Keep unrelated tables separate.
 
 If the answer cannot be found in the context, reply exactly:
 

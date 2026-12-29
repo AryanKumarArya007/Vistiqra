@@ -16,10 +16,24 @@ def answer_with_fallback(generate, query, context, hits, history):
         size = sum(len(doc.page_content) for doc in context)
         remaining = min(15000, size // 2)
         smaller = []
-        for doc in hits:
-            length = len(doc.page_content)
+        seen = set()
+        for hit in hits:
+            key = hit.metadata.get("stable_id")
+            linked = [
+                doc
+                for doc in context
+                if key in doc.metadata.get("continuation_for", ())
+            ]
+            # Pack a match and its continuation as one unit.
+            batch = [
+                doc
+                for doc in [hit, *linked]
+                if doc.metadata.get("stable_id", id(doc)) not in seen
+            ]
+            length = sum(len(doc.page_content) for doc in batch)
             if length <= remaining or not smaller:
-                smaller.append(doc)
+                smaller.extend(batch)
+                seen.update(doc.metadata.get("stable_id", id(doc)) for doc in batch)
                 remaining -= length
         if not smaller or sum(len(d.page_content) for d in smaller) >= size:
             raise
