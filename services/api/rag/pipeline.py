@@ -16,8 +16,11 @@ from .tables import table_documents
 from .vectors import dense_index
 from .listed_table import listed_table
 from .sections import Sections
-from .catalog import catalog, match_tables
+from .catalog import catalog, match_tables, previous_table
 from .ranking import reranker
+from .intent import plan, table_answer
+from .models import llm
+from .continuations import _part
 
 
 class KnowledgeBase:
@@ -66,8 +69,20 @@ class KnowledgeBase:
             )
             for item in history[-20:]
         ]
-        matches = match_tables(query, self.tables, reranker)
-        docs = search(query, self.retriever, self.bm25, self.chunks)
+        previous = previous_table(history, self.tables)
+        matches = match_tables(query, self.tables, reranker, previous)
+        mode, selected, condition, alternatives = plan(
+            llm, query, history, matches, previous
+        )
+        if mode in ("all", "filter"):
+            result = table_answer(llm, selected, query, condition)
+            return {"text": result, "raw": result}
+        if mode == "summary":
+            parts = [_part(group, []) for group in selected.groups]
+            if sum(len(d.page_content) for d in parts) <= 15000:
+                text, raw = answer(query, parts, messages)
+                return {"text": text, "raw": raw}
+        docs = search(query, self.retriever, self.bm25, self.chunks, alternatives)
         for table, score in matches:
             if score > 0 and table.first not in docs:
                 docs.append(table.first)

@@ -41,7 +41,7 @@ def lexical_index(chunks):
 
 
 @timed("retrieval")
-def search(query, retriever, bm25, chunks):
+def search(query, retriever, bm25, chunks, alternatives=None):
     print("Retrieving context...")
     retrieval_start = time.time()
 
@@ -50,7 +50,11 @@ def search(query, retriever, bm25, chunks):
     # Runs each expanded query through the MMR Chroma retriever and
     # merges results, deduplicating by stable_id before combining.
     query_gen_start = time.time()
-    generated_queries = generate_queries(query)
+    generated_queries = (
+        list(dict.fromkeys([query, *alternatives]))
+        if alternatives
+        else generate_queries(query)
+    )
 
     print("\nGenerated Queries:")
 
