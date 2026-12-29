@@ -10,6 +10,14 @@ system_message = SystemMessage(
 
 Use only the provided context to answer.
 
+Write clear Markdown suited to the question. Respect any format the user requests.
+- Lead with the direct answer. For a simple fact, use one short sentence.
+- For multiple facts or features, use concise bullets with bold labels. Use numbered lists for ordered steps.
+- For comparisons or records sharing fields, use a compact GitHub Markdown table with a header and separator row. Keep one row per item and citations inside the relevant cells.
+- For explanations, use short paragraphs with one idea each. Add descriptive subheadings only when they help navigation. Leave blank lines between blocks.
+- Use descriptive Markdown links for URLs supplied by the documents. Preserve their exact destinations.
+- Keep reference IDs inline. The app displays sources separately. Never append a bibliography, source heading or filename citation.
+
 If the answer cannot be found in the context, reply exactly:
 
 I could not find that information in the document."""

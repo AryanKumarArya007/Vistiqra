@@ -252,8 +252,24 @@ textarea {
   font-size: 13px;
   color: #e4bf99;
 }
-.assistant :is(p, ul, ol, pre, table) {
+.answer-body :is(p, ul, ol, pre, blockquote),
+.answer-table {
   margin: 12px 0;
+}
+.answer-body li {
+  margin: 6px 0;
+  padding-left: 4px;
+}
+.answer-body li::marker {
+  color: #e4bf99;
+}
+.answer-body li > :is(p, ul, ol) {
+  margin: 4px 0;
+}
+.answer-body blockquote {
+  padding-left: 16px;
+  border-left: 2px solid #bf9876;
+  color: #d6cdc5;
 }
 .assistant ul,
 .assistant ol {
@@ -264,23 +280,117 @@ textarea {
 .assistant h2,
 .assistant h3 {
   font: 600 19px "Inter Variable";
-  margin: 18px 0;
+  margin: 22px 0 8px;
   letter-spacing: normal;
   text-transform: none;
   transform: none;
 }
-.assistant table,
+.answer-table,
 .assistant pre {
-  display: block;
   overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #191715cc;
+}
+.assistant pre {
+  padding: 14px;
+}
+.answer-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.55;
+  text-align: left;
+}
+.answer-table th {
+  background: #e4bf9912;
+  color: #eed2b5;
+  font-weight: 600;
 }
 .assistant td,
 .assistant th {
-  padding: 8px;
-  border: 1px solid var(--line);
+  padding: 10px 14px;
+  min-width: 8rem;
+  vertical-align: top;
+}
+.answer-table tr + tr,
+.answer-table tbody {
+  border-top: 1px solid var(--line);
+}
+.answer-table :is(td, th) + :is(td, th) {
+  border-left: 1px solid var(--line);
+}
+@media (max-width: 600px) {
+  .answer-table table {
+    font-size: 14px;
+  }
+  .answer-table :is(td, th) {
+    padding: 9px 8px;
+    min-width: 4.5rem;
+  }
 }
 .assistant a {
   text-decoration: underline;
+  text-underline-offset: 3px;
+  color: #f0ceac;
+}
+.answer-sources {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #cec5bd;
+}
+.answer-sources > span {
+  font-weight: 600;
+  color: #e4bf99;
+}
+.answer-sources > div {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.answer-source {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  scroll-margin-block: 24px;
+}
+.answer-source svg {
+  flex: none;
+  margin-top: 3px;
+  color: #e4bf99;
+}
+.answer-source em {
+  font-style: normal;
+  white-space: nowrap;
+  color: #e8ddd0;
+}
+.answer-source:target {
+  background: #e4bf991c;
+  border-radius: 5px;
+}
+.assistant a.answer-ref,
+.answer-source b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: #e4bf991a;
+  color: #e4bf99;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-decoration: none;
+}
+.assistant a.answer-ref:hover {
+  background: #e4bf9938;
 }
 .assistant code {
   background: #ffffff0d;

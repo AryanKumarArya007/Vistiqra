@@ -15,8 +15,7 @@ import {
   Upload,
   Layers,
 } from "lucide-react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Answer } from "@/components/answer";
 import { Landscape, Brand } from "@/components/landscape";
 import { Account, type Session } from "@/components/account";
 import { action, attach, type Chat } from "@/lib/client";
@@ -400,26 +399,7 @@ export default function Workspace() {
               {chat?.messages.map((m, i) => (
                 <article className={m.role} key={i}>
                   {m.role === "assistant" ? (
-                    <>
-                      <strong>Vistiqra</strong>
-                      <Markdown
-                        remarkPlugins={[remarkGfm]}
-                        components={{
-                          img: () => null,
-                          a: ({ href, children }) => (
-                            <a
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              href={href}
-                            >
-                              {children}
-                            </a>
-                          ),
-                        }}
-                      >
-                        {m.text}
-                      </Markdown>
-                    </>
+                    <Answer text={m.text} />
                   ) : (
                     m.text
                   )}
