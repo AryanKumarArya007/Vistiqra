@@ -1,3 +1,4 @@
+from .metrics import timed
 from .cache import DOC_CACHE_DIR
 from .progress import report
 from .cache import hash_file
@@ -89,6 +90,7 @@ def _load_file_uncached(file_path):
     return docs
 
 
+@timed("file")
 def load_file(file_path):
     """
     Cache-wrapped entry point. Keyed by the file's content hash, so an

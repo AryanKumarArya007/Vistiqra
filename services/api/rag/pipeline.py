@@ -1,6 +1,7 @@
 """One knowledge base per worker process and working directory."""
 
 import json
+from .metrics import timed
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage
 from .answer import answer
@@ -16,6 +17,7 @@ from .vectors import dense_index
 
 
 class KnowledgeBase:
+    @timed("knowledge_base")
     def __init__(self, folder="mydir", snapshot=None):
         table_documents.clear()
         if snapshot and snapshot.exists():

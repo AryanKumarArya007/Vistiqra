@@ -1,3 +1,4 @@
+from .metrics import timed
 from .cache import FORCE_REBUILD
 from langchain_chroma import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
@@ -26,6 +27,7 @@ def save_embedded_files_manifest(file_hashes):
         json.dump(sorted(file_hashes), f)
 
 
+@timed("embedding_index")
 def dense_index(chunks):
     embeddings = HuggingFaceEmbeddings(
         model_name="BAAI/bge-large-en-v1.5",

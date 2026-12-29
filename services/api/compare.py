@@ -1,0 +1,85 @@
+"""Run in a fresh workspace against a previously indexed three-file collection."""
+
+import os, sys, time, json, shutil, hashlib, contextlib
+from pathlib import Path
+
+source, out = [Path(p).resolve() for p in sys.argv[1:3]]
+live = "--live" in sys.argv
+out.mkdir(parents=True, exist_ok=False)
+shutil.copytree(source / "mydir", out / "mydir")
+os.chdir(out)
+os.environ.update(
+    HF_HUB_OFFLINE="1",
+    PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK="True",
+    ANONYMIZED_TELEMETRY="False",
+)
+if not live:
+    os.environ.update(AI_API_KEY="offline", AI_PROVIDER="groq")
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def record(**values):
+    print(json.dumps(values), file=sys.__stdout__, flush=True)
+
+
+start = time.monotonic()
+with open(os.devnull, "w", encoding="utf8") as sink, contextlib.redirect_stdout(sink):
+    from rag import vision, search
+    from rag.pipeline import KnowledgeBase
+    from rag.ranking import rank
+    from rag.citations import references
+    from rag.cache import hash_bytes
+    import psutil
+
+    calls = []
+
+    def replay(path):
+        key = hash_bytes(Path(path).read_bytes())
+        calls.append(key)
+        time.sleep(0.5)
+        return json.loads(
+            (source / "cache" / "pages" / (key + ".json")).read_text("utf8")
+        )["text"]
+
+    if not live:
+        vision._smart_image_to_text_uncached = replay
+    search.generate_queries = lambda q: [q]
+    loaded = time.monotonic()
+    record(import_seconds=round(loaded - start, 2))
+    kb = KnowledgeBase(snapshot=Path("chunks.json"))
+    ready = time.monotonic()
+    records = json.loads(Path("chunks.json").read_text("utf8"))
+    record(
+        index_seconds=round(ready - loaded, 2),
+        total_seconds=round(ready - start, 2),
+        chunks=len(records),
+        original_match=records
+        == json.loads((source / "chunks.json").read_text("utf8")),
+        sha=digest(records),
+        replayed=len(calls),
+        rss_mb=psutil.Process().memory_info().rss // 1048576,
+    )
+    for i, q in enumerate(
+        [
+            "Who wrote the Google referral message and what is the resume link?",
+            "What is the Google job ID, application link and role?",
+            "What is BUDDHI?",
+            "What problem statement was Verisight created for?",
+        ]
+    ):
+        docs = search.search(q, kb.retriever, kb.bm25, kb.chunks)
+        context, hits = rank(q, docs, kb.by_id, kb.parents)
+        record(
+            query=i,
+            top5=digest([d.metadata["stable_id"] for d in hits]),
+            citations=digest(references(context)),
+            source_hit=any(
+                d.metadata["source_file"]
+                .lower()
+                .startswith(["google", "google", "buddhi", "neon"][i])
+                for d in hits
+            ),
+        )

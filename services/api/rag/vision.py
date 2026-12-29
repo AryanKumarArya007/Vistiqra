@@ -7,6 +7,7 @@ from .models import vision_model
 from PIL import Image
 from .ocr import lines
 from .progress import report
+from .metrics import completion, event
 import base64
 import os
 
@@ -51,7 +52,9 @@ Reply with ONLY one word: text_image OR visual_content"""
         ext = image_path.split(".")[-1].lower()
         mime = "image/png" if ext == "png" else "image/jpeg"
 
-        response1 = groq_vision_client.chat.completions.create(
+        response1 = completion(
+            groq_vision_client,
+            "classify",
             model=vision_model,
             messages=[
                 {
@@ -109,7 +112,9 @@ mixed        — Contains multiple types above together
 
 Reply with ONLY one word from: photo, diagram, chart, table, invoice, mixed"""
 
-        response2 = groq_vision_client.chat.completions.create(
+        response2 = completion(
+            groq_vision_client,
+            "subtype",
             model=vision_model,
             messages=[
                 {
@@ -255,7 +260,9 @@ Be thorough, precise, and structured."""
         ext = image_path.split(".")[-1].lower()
         mime = "image/png" if ext == "png" else "image/jpeg"
 
-        response = groq_vision_client.chat.completions.create(
+        response = completion(
+            groq_vision_client,
+            "analyze",
             model=vision_model,
             messages=[
                 {
@@ -326,6 +333,7 @@ def _smart_image_to_text_uncached(image_path: str) -> str:
 
     print(f"  [Router] Vision LLM failed, OCR emergency fallback")
 
+    event("ocr_fallback")
     ocr_lines = lines(image_path)
 
     return "\n".join(ocr_lines)
@@ -349,6 +357,7 @@ def smart_image_to_text(image_path: str) -> str:
     cached = load_json_cache(cache_path)
     if cached is not None:
         print(f"  [cache] OCR/Vision hit for image {image_hash}")
+        event("page_cache_hit")
         return cached["text"]
 
     text = _smart_image_to_text_uncached(image_path)

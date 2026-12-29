@@ -1,3 +1,4 @@
+from .metrics import timed
 from .cache import CHUNK_CACHE_DIR
 from .cache import load_pickle_cache
 from .cache import save_pickle_cache
@@ -94,6 +95,7 @@ def chunk_single_document(doc):
     return local_chunks
 
 
+@timed("chunking")
 def prepare(documents):
     docs_by_file = {}
     for doc in documents:

@@ -1,3 +1,4 @@
+from .metrics import timed
 from .neighbors import get_dedup_key
 from .neighbors import get_neighbor_stable_id
 from .neighbors import get_page_neighbor
@@ -13,6 +14,7 @@ reranker = CrossEncoder(
 TOP_CONTEXT = 15
 
 
+@timed("reranking")
 def rank(query, docs, stable_id_to_chunk, parent_store):
     rerank_start = time.time()
 

@@ -1,3 +1,4 @@
+from .metrics import timed
 from .metadata import metadata_search
 from .models import llm
 from .neighbors import get_dedup_key
@@ -39,6 +40,7 @@ def lexical_index(chunks):
     return bm25
 
 
+@timed("retrieval")
 def search(query, retriever, bm25, chunks):
     print("Retrieving context...")
     retrieval_start = time.time()

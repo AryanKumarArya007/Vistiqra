@@ -1,3 +1,4 @@
+from .metrics import timed
 from .citations import references
 from .citations import render
 from .models import llm
@@ -15,6 +16,7 @@ I could not find that information in the document."""
 )
 
 
+@timed("answer")
 def answer(query, top_docs, chat_history):
     citation_map = references(top_docs)
     context_parts = []

@@ -31,7 +31,10 @@ def run(folder, pipe):
     with output_sink() as sink, redirect_stdout(sink), redirect_stderr(sink):
         stage = "model loading"
         try:
-            from rag.pipeline import KnowledgeBase
+            from rag.metrics import timer
+
+            with timer("model_imports"):
+                from rag.pipeline import KnowledgeBase
             from rag import progress
 
             stage = "document indexing"
