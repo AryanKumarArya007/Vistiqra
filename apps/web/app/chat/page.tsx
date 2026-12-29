@@ -170,7 +170,27 @@ export default function Workspace() {
     status("Preparing documents and searching…");
     run(async () => {
       try {
-        select(await action("ask", { query: text, id: chat.id }));
+        const start = Date.now();
+        while (true) {
+          let result = await action("prepare", { id: chat.id });
+          if (result.ready) {
+            status("Searching documents and writing the answer…");
+            result = await action("ask", { query: text, id: chat.id });
+          }
+          if (!result.pending) {
+            select(result);
+            break;
+          }
+          const elapsed = Math.floor((Date.now() - start) / 1000);
+          status(
+            result.progress +
+              " · " +
+              Math.floor(elapsed / 60) +
+              ":" +
+              String(elapsed % 60).padStart(2, "0"),
+          );
+          await new Promise((resolve) => setTimeout(resolve, 3500));
+        }
       } catch (e) {
         write(text);
         throw e;

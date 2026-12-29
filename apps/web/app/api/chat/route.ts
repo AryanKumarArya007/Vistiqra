@@ -195,6 +195,15 @@ export async function POST(request: Request) {
           }),
         });
       }
+      case "prepare": {
+        if (!chat.files.length) throw new Problem("Attach a document first.");
+        const result = await python("ask", id, {
+          files: chat.files,
+          indexed: chat.indexed,
+          prepare_only: true,
+        });
+        return json(result, { status: result.pending ? 202 : 200 });
+      }
       case "ask": {
         if (
           typeof query !== "string" ||
@@ -220,6 +229,13 @@ export async function POST(request: Request) {
             files: chat.files,
             indexed: chat.indexed,
           });
+          if (result.pending) {
+            await Promise.all([refund(), globalRefund()]);
+            return json(
+              { pending: true, progress: result.progress },
+              { status: 202 },
+            );
+          }
           return await update({
             indexed: true,
             messages: [
