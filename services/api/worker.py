@@ -43,7 +43,13 @@ def run(folder, pipe):
             base = KnowledgeBase(snapshot=Path("chunks.json"))
             pipe.send({"ready": True})
         except Exception as exc:
-            pipe.send({"failure": type(exc).__name__, "stage": stage})
+            pipe.send(
+                {
+                    "failure": type(exc).__name__,
+                    "stage": stage,
+                    "status": getattr(exc, "status_code", None),
+                }
+            )
             return
         while True:
             try:

@@ -1,3 +1,4 @@
+from .scheduler import transient
 from .tables import table_documents
 from .vision import smart_image_to_text
 from docx import Document as DocxDocument
@@ -57,6 +58,8 @@ def load_docx(docx_path):
             os.remove(image_path)
 
         except Exception as e:
+            if transient(e):
+                raise
             print(f"DOCX image OCR failed: {e}")
 
     full_text = "\n".join(text)
@@ -333,6 +336,8 @@ def load_pptx(pptx_path):
                     os.remove(image_path)
 
             except Exception as e:
+                if transient(e):
+                    raise
                 print(f"PPT OCR failed " f"on slide " f"{slide_num+1}: {e}")
 
         docs.append(

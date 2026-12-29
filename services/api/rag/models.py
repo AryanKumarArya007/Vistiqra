@@ -11,12 +11,12 @@ if os.getenv("AI_PROVIDER", "groq") == "groq":
     from groq import Groq
     from langchain_groq import ChatGroq
 
-    groq_vision_client = Groq(api_key=key)
+    groq_vision_client = Groq(api_key=key, max_retries=0, timeout=90)
     llm = ChatGroq(model=text_model, temperature=0, api_key=key)
 else:
     from openai import OpenAI
     from langchain_openai import ChatOpenAI
 
     base = os.getenv("AI_BASE_URL") or None
-    groq_vision_client = OpenAI(api_key=key, base_url=base)
+    groq_vision_client = OpenAI(api_key=key, base_url=base, max_retries=0, timeout=90)
     llm = ChatOpenAI(model=text_model, temperature=0, api_key=key, base_url=base)

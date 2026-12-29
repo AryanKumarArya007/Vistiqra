@@ -38,10 +38,3 @@ def timed(stage):
         return measured
 
     return decorate
-
-
-def completion(client, stage, **kwargs):
-    with timer(stage):
-        result = client.chat.completions.create(**kwargs)
-    event("vision_usage", tokens=getattr(result.usage, "total_tokens", 0))
-    return result

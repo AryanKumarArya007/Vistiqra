@@ -6,8 +6,8 @@ from .models import groq_vision_client
 from .models import vision_model
 from PIL import Image
 from .ocr import lines
-from .progress import report
-from .metrics import completion, event
+from .metrics import event
+from .scheduler import completion, transient
 import base64
 import os
 
@@ -142,8 +142,8 @@ Reply with ONLY one word from: photo, diagram, chart, table, invoice, mixed"""
         return (broad_type, sub_type)
 
     except Exception as e:
-        if getattr(e, "status_code", None) == 429:
-            report("Vision classification rate limited · trying image analysis")
+        if transient(e):
+            raise
         print(f"  [Classify] Failed: {e}")
         return ("visual_content", "diagram")  # safe default
 
@@ -285,8 +285,8 @@ Be thorough, precise, and structured."""
         return f"[VISION ANALYSIS - {sub_type.upper()}]\n{description}"
 
     except Exception as e:
-        if getattr(e, "status_code", None) == 429:
-            report("Vision rate limited · using local OCR")
+        if transient(e):
+            raise
         print(f"  [Vision] Analysis failed: {e}")
         return None
 
