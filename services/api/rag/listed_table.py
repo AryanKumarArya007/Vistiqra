@@ -3,7 +3,8 @@
 import re
 
 from .citations import references, render
-from .continuations import _index, _page, _part
+from .continuations import _index, _page
+from .neighbors import get_dedup_key
 
 
 def _cell(value):
@@ -58,18 +59,53 @@ def listed_table(query, chunks):
     if len(matches) != 1:
         return None
     chain, headers, heading_text = matches[0]
+    return verified_table(chain, headers, heading_text)
+
+
+UNVERIFIED = "I couldn't verify every indexed row of this table. Please check the original document."
+
+
+def verified_table(chain, headers, heading_text, decisions=None):
+    """Require one decision per indexed row and one rendered line per inclusion."""
+    expected = {get_dedup_key(row) for group in chain for row in group}
+    if not expected or len(expected) != sum(map(len, chain)):
+        return UNVERIFIED
+    if decisions is None:
+        decisions = dict.fromkeys(expected, True)
+    if set(decisions) != expected or any(
+        type(value) is not bool for value in decisions.values()
+    ):
+        return UNVERIFIED
+    included = {key for key, value in decisions.items() if value}
+    emitted = set()
     lines = [
         "### " + _cell(heading_text),
         "",
         "| " + " | ".join(map(_cell, headers)) + " |",
         "| " + " | ".join(["---"] * len(headers)) + " |",
     ]
-    refs = references([_part(group, []) for group in chain])
+    refs = references([group[0] for group in chain])
     for number, group in enumerate(chain, 1):
         citation = render(f"[DOC{number}]", refs)
+        positions = sorted(row.metadata["row_number"] for row in group)
+        if positions != list(range(positions[0], positions[0] + len(group))):
+            return UNVERIFIED
         for row in sorted(group, key=lambda r: r.metadata["row_number"]):
-            cells = [_cell(value) for _, _, value in _cells(row)]
-            if len(cells) != len(headers):
-                return None
+            key = get_dedup_key(row)
+            fields = _cells(row)
+            if [name.casefold() for _, name, _ in fields] != [
+                name.casefold() for name in headers
+            ]:
+                return UNVERIFIED
+            if key not in included:
+                continue
+            cells = [_cell(value) for _, _, value in fields]
             lines.append("| " + " | ".join(cells) + f" {citation} |")
+            emitted.add(key)
+    if emitted != included:
+        return UNVERIFIED
+    if not included:
+        return "No indexed rows match the requested conditions. " + " ".join(
+            render(f"[{key}]", refs) for key in refs
+        )
     return "\n".join(lines)

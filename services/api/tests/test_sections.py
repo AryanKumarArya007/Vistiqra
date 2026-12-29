@@ -3,6 +3,7 @@ from langchain_core.documents import Document
 from rag.sections import Sections
 from rag.catalog import catalog, match_tables
 from unittest.mock import Mock
+from rag.listed_table import verified_table, UNVERIFIED
 
 
 def part(n, text, file="a.pdf"):
@@ -15,6 +16,20 @@ def part(n, text, file="a.pdf"):
 
 
 class Structure(TestCase):
+    def test_coverage_is_by_identity_not_unique_values(self):
+        rows = [part(i, "same") for i in (1, 2)]
+        for i, row in enumerate(rows):
+            row.metadata.update(col_0_Name="same", row_number=i + 1)
+        self.assertEqual(verified_table([rows], ["Name"], "Roster").count("| same"), 2)
+        self.assertEqual(
+            verified_table([rows], ["Name"], "Roster", {"a.pdf::1": True}), UNVERIFIED
+        )
+        self.assertEqual(
+            verified_table([[rows[0], rows[0]]], ["Name"], "Roster"), UNVERIFIED
+        )
+        rows[1].metadata["row_number"] = 4
+        self.assertEqual(verified_table([rows], ["Name"], "Roster"), UNVERIFIED)
+
     def test_follow_section_in_both_directions(self):
         docs = [
             part(1, "## Travel\nFirst"),
