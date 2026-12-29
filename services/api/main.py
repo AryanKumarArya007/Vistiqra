@@ -150,6 +150,19 @@ def ask(request: Request, body: dict):
         return worker.ask(body["query"], body["history"])
     except WorkerFailure as exc:
         print("Worker failure:", exc, flush=True)
+        if exc.status == 413:
+            raise HTTPException(
+                413,
+                "The AI provider rejected the size of the question and retrieved passages. Try a narrower question.",
+            )
+        if exc.status == 429:
+            raise HTTPException(
+                429, "The AI provider's rate limit was reached. Wait before retrying."
+            )
+        if exc.status and exc.status >= 500:
+            raise HTTPException(
+                503, f"The AI provider returned HTTP {exc.status}. Retry in a moment."
+            )
         messages = {
             "AuthenticationError": "The AI provider rejected the API key. Check AI_API_KEY and restart the backend.",
             "RateLimitError": "AI request limit reached. Wait a minute or try a smaller document.",

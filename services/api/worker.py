@@ -16,10 +16,12 @@ def output_sink():
 class WorkerFailure(RuntimeError):
     """Only carry safe diagnostics across the worker boundary."""
 
-    def __init__(self, stage, kind):
-        super().__init__(f"{stage}: {kind}")
+    def __init__(self, stage, kind, status=None):
+        detail = f" (HTTP {status})" if status else ""
+        super().__init__(f"{stage}: {kind}{detail}")
         self.stage = stage
         self.kind = kind
+        self.status = status
 
 
 def run(folder, pipe):
@@ -48,7 +50,14 @@ def run(folder, pipe):
             try:
                 pipe.send(base.ask(q, history))
             except Exception as exc:
-                pipe.send({"failure": type(exc).__name__, "stage": "answer generation"})
+                code = getattr(exc, "status_code", None)
+                pipe.send(
+                    {
+                        "failure": type(exc).__name__,
+                        "stage": "answer generation",
+                        "status": code if isinstance(code, int) else None,
+                    }
+                )
 
 
 class Worker:
@@ -74,8 +83,13 @@ class Worker:
             raise TimeoutError()
         result = self.pipe.recv()
         if "failure" in result:
-            self.stop()
-            raise WorkerFailure(result["stage"], result["failure"])
+            # The answer loop remains alive after a provider error. Keep its
+            # already loaded models and index available for the next question.
+            if not self.ready:
+                self.stop()
+            raise WorkerFailure(
+                result["stage"], result["failure"], result.get("status")
+            )
         return result
 
     def start(self, folder):

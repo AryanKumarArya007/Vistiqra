@@ -8,6 +8,21 @@ from worker import Worker, WorkerFailure, output_sink
 
 
 class Processing(unittest.TestCase):
+    def test_provider_rejection_keeps_loaded_index(self):
+        worker = Worker()
+        worker.ready = True
+        worker.process = Mock()
+        worker.pipe = Mock()
+        worker.pipe.recv.side_effect = [
+            {"failure": "APIStatusError", "stage": "answer generation", "status": 413},
+            {"text": "ok"},
+        ]
+        with self.assertRaises(WorkerFailure) as caught:
+            worker.ask("first", [])
+        self.assertEqual(caught.exception.status, 413)
+        worker.process.terminate.assert_not_called()
+        self.assertEqual(worker.ask("next", []), {"text": "ok"})
+
     def test_progress_outlives_old_timeout_and_keeps_worker(self):
         worker = Worker()
         worker.process = Mock()
