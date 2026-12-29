@@ -8,6 +8,9 @@ from PIL import Image
 from .ocr import lines
 from .metrics import event
 from .scheduler import completion, transient
+from threading import Lock
+
+_image_locks = [Lock() for _ in range(64)]
 import base64
 import os
 
@@ -354,6 +357,11 @@ def smart_image_to_text(image_path: str) -> str:
     image_hash = hash_bytes(image_bytes)
     cache_path = os.path.join(PAGE_CACHE_DIR, f"{image_hash}.json")
 
+    with _image_locks[int(image_hash[:2], 16) % len(_image_locks)]:
+        return _cached_page(image_path, image_hash, cache_path)
+
+
+def _cached_page(image_path, image_hash, cache_path):
     cached = load_json_cache(cache_path)
     if cached is not None:
         print(f"  [cache] OCR/Vision hit for image {image_hash}")
