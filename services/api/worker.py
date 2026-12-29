@@ -6,18 +6,35 @@ from multiprocessing import get_context
 from contextlib import redirect_stdout, redirect_stderr
 
 
+def output_sink():
+    # Even writes to NUL are encoded first. Windows' default code page
+    # cannot represent the loader's arrows or many document filenames.
+    return open(os.devnull, "w", encoding="utf-8", errors="backslashreplace")
+
+
+class WorkerFailure(RuntimeError):
+    """Only carry safe diagnostics across the worker boundary."""
+
+    def __init__(self, stage, kind):
+        super().__init__(f"{stage}: {kind}")
+        self.stage = stage
+        self.kind = kind
+
+
 def run(folder, pipe):
     os.chdir(folder)
     for key in ("SERVICE_SECRET", "HF_TOKEN"):
         os.environ.pop(key, None)
-    with open(os.devnull, "w") as sink, redirect_stdout(sink), redirect_stderr(sink):
+    with output_sink() as sink, redirect_stdout(sink), redirect_stderr(sink):
+        stage = "model loading"
         try:
             from rag.pipeline import KnowledgeBase
 
+            stage = "document indexing"
             base = KnowledgeBase(snapshot=Path("chunks.json"))
             pipe.send({"ready": True})
         except Exception as exc:
-            pipe.send({"failure": type(exc).__name__})
+            pipe.send({"failure": type(exc).__name__, "stage": stage})
             return
         while True:
             try:
@@ -27,7 +44,7 @@ def run(folder, pipe):
             try:
                 pipe.send(base.ask(q, history))
             except Exception as exc:
-                pipe.send({"failure": type(exc).__name__})
+                pipe.send({"failure": type(exc).__name__, "stage": "answer generation"})
 
 
 class Worker:
@@ -50,7 +67,7 @@ class Worker:
         result = self.pipe.recv()
         if "failure" in result:
             self.stop()
-            raise RuntimeError(result["failure"])
+            raise WorkerFailure(result["stage"], result["failure"])
         return result
 
     def start(self, folder):

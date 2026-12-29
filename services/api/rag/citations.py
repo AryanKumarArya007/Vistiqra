@@ -40,7 +40,7 @@ def render(raw_answer, citation_map):
     )
 
     if citation_warnings:
-        print("\n⚠ CITATION WARNINGS:")
+        print("\nCITATION WARNINGS:")
         for w in citation_warnings:
             print(" -", w)
 

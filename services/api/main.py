@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 from storage import ROOT, put, restore, erase
 from uploads import pages
-from worker import Worker
+from worker import Worker, WorkerFailure
 
 worker = Worker()
 lock = threading.Lock()
@@ -138,6 +138,20 @@ def ask(request: Request, body: dict):
         if not body.get("indexed"):
             put(snapshot)
         return worker.ask(body["query"], body["history"])
+    except WorkerFailure as exc:
+        print("Worker failure:", exc, flush=True)
+        messages = {
+            "AuthenticationError": "The AI provider rejected the API key. Check AI_API_KEY and restart the backend.",
+            "RateLimitError": "AI request limit reached. Wait a minute or try a smaller document.",
+            "APIConnectionError": "Cannot connect to the AI provider. Check the backend internet connection.",
+            "NotFoundError": "AI model or endpoint unavailable. Check the configured model names.",
+            "BadRequestError": "The AI provider rejected the request. Check the model and input size.",
+            "UnicodeEncodeError": "A text encoding error interrupted processing. Check the Python backend.",
+        }
+        detail = messages.get(
+            exc.kind, f"Failed during {exc.stage}. Check the Python backend log."
+        )
+        raise HTTPException(429 if exc.kind == "RateLimitError" else 503, detail)
     except (RuntimeError, TimeoutError, EOFError, OSError) as exc:
         print(
             "Worker failure",
@@ -147,7 +161,11 @@ def ask(request: Request, body: dict):
         worker.stop()
         raise HTTPException(
             503,
-            "Processing failed. Check the document and AI service quota, then retry.",
+            (
+                "Document processing timed out."
+                if isinstance(exc, TimeoutError)
+                else "Document storage or the Python worker is unavailable. Check the backend log."
+            ),
         )
     finally:
         lock.release()
