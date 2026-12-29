@@ -14,6 +14,7 @@ from .ranking import rank
 from .search import lexical_index, search
 from .tables import table_documents
 from .vectors import dense_index
+from .listed_table import listed_table
 
 
 class KnowledgeBase:
@@ -51,6 +52,9 @@ class KnowledgeBase:
         table_documents.clear()
 
     def ask(self, query, history):
+        table = listed_table(query, self.chunks)
+        if table:
+            return {"text": table, "raw": table}
         messages = [
             (HumanMessage if item["role"] == "user" else AIMessage)(
                 content=item["text"]

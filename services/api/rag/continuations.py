@@ -29,7 +29,7 @@ def _part(rows, anchors):
     )
 
 
-def continuations(hits, chunks):
+def _index(chunks):
     """Join the last table on one PDF page to the first on the next."""
     tables = defaultdict(lambda: defaultdict(list))
     pages = defaultdict(list)
@@ -57,6 +57,11 @@ def continuations(hits, chunks):
         chain.append(right)
         chains[get_dedup_key(right[0])] = chain
 
+    return tables, pages, chains
+
+
+def continuations(hits, chunks):
+    tables, pages, chains = _index(chunks)
     added = {}
     for hit in hits:
         key = _page(hit)

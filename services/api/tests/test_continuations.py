@@ -3,6 +3,7 @@ from langchain_core.documents import Document
 from rag.continuations import continuations
 from rag.context_retry import answer_with_fallback
 from rag.citations import references
+from rag.listed_table import listed_table
 
 
 def row(page, number, name="guide.pdf", column="Area", table=1):
@@ -30,6 +31,24 @@ def text(page, number):
 
 
 class SplitPages(unittest.TestCase):
+    def test_exact_section_list_includes_every_row_and_both_citations(self):
+        heading = text(5, 1)
+        heading.page_content = "6. Frontend: known functionality and test\nstatus\nOverview\nArea\nTest status"
+        rows = [row(5, i) for i in range(4)] + [row(6, i) for i in range(5)]
+        for i, item in enumerate(rows):
+            item.metadata.update(
+                col_0_Area=f"Area {i}", col_1_Test_status="Needs | review"
+            )
+        chunks = [heading, *rows]
+        query = "list the Frontend: known functionality and test\nstatus"
+        answer = listed_table(query, chunks)
+        self.assertEqual(answer.count("[guide.pdf | Page 5]"), 4)
+        self.assertEqual(answer.count("[guide.pdf | Page 6]"), 5)
+        self.assertEqual(answer.count(r"Needs \| review"), 9)
+        self.assertIn("Area 8", answer)
+        self.assertIsNone(listed_table(query + " where verified", chunks))
+        self.assertIsNone(listed_table("summarize the frontend", chunks))
+
     def test_frontend_table_from_either_page_and_retry(self):
         rows = [row(5, i) for i in range(4)] + [row(6, i) for i in range(5)]
         for hit in [text(5, 1), rows[0], rows[-1]]:
