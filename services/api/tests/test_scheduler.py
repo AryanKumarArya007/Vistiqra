@@ -1,6 +1,12 @@
 from unittest import TestCase
 from unittest.mock import Mock
-from rag.scheduler import Scheduler, seconds
+from rag.scheduler import (
+    VisionDailyLimit,
+    Scheduler,
+    seconds,
+    VisionOutputLimit,
+    output_limit,
+)
 
 
 class Scheduling(TestCase):
@@ -26,6 +32,41 @@ class Scheduling(TestCase):
         )
         self.s.reserve("a")
         self.assertEqual(self.now, 3)
+
+    def test_long_quota_reset_does_not_hold_worker(self):
+        client = Mock()
+        error = RuntimeError("Please try again in 2h4m10.5s.")
+        error.status_code = 429
+        client.chat.completions.with_raw_response.create.side_effect = error
+        with self.assertRaises(RuntimeError):
+            self.s.call(client, "vision")
+        self.assertEqual(self.now, 0)
+
+    def test_daily_budget_stops_long_wait(self):
+        client = Mock()
+        error = RuntimeError("tokens per day (TPD): Please try again in 10m58.8s.")
+        error.status_code = 429
+        client.chat.completions.with_raw_response.create.side_effect = error
+        with self.assertRaises(VisionDailyLimit):
+            self.s.call(client, "vision")
+        self.assertEqual(self.now, 0)
+
+    def test_output_ceiling_is_not_temporary_throttling(self):
+        client = Mock()
+        error = RuntimeError(
+            "output tokens per minute (OTPM): Limit 1000, Requested 2048."
+        )
+        error.status_code = 429
+        create = client.chat.completions.with_raw_response.create
+        create.side_effect = error
+        with self.assertRaises(VisionOutputLimit):
+            self.s.call(client, "analyze")
+        create.assert_called_once()
+        self.assertEqual(self.now, 0)
+        error.args = (
+            "output tokens per minute (OTPM): Limit 1000, Used 800, Requested 500.",
+        )
+        self.assertIsNone(output_limit(error))
 
     def test_retry_after(self):
         client = Mock()

@@ -8,6 +8,7 @@ from PIL import Image
 from .ocr import lines
 from .metrics import event
 from .scheduler import completion, transient
+from .vision_limit import IncompleteVision, describe
 from threading import Lock
 
 _image_locks = [Lock() for _ in range(64)]
@@ -263,9 +264,8 @@ Be thorough, precise, and structured."""
         ext = image_path.split(".")[-1].lower()
         mime = "image/png" if ext == "png" else "image/jpeg"
 
-        response = completion(
+        description = describe(
             groq_vision_client,
-            "analyze",
             model=vision_model,
             messages=[
                 {
@@ -281,14 +281,13 @@ Be thorough, precise, and structured."""
             ],
             max_tokens=2048,
         )
-        description = response.choices[0].message.content.strip()
 
         print(f"  [Vision] Generated {len(description)} chars")
 
         return f"[VISION ANALYSIS - {sub_type.upper()}]\n{description}"
 
     except Exception as e:
-        if transient(e):
+        if transient(e) or isinstance(e, IncompleteVision):
             raise
         print(f"  [Vision] Analysis failed: {e}")
         return None

@@ -2,8 +2,14 @@
 
 import os, sys, time, json, shutil, hashlib, contextlib
 from pathlib import Path
+from collections import Counter
 
 source, out = [Path(p).resolve() for p in sys.argv[1:3]]
+resume = (
+    Path(sys.argv[sys.argv.index("--resume-pages") + 1]).resolve()
+    if "--resume-pages" in sys.argv
+    else None
+)
 live = "--live" in sys.argv
 out.mkdir(parents=True, exist_ok=False)
 shutil.copytree(source / "mydir", out / "mydir")
@@ -44,14 +50,27 @@ with open(os.devnull, "w", encoding="utf8") as sink, contextlib.redirect_stdout(
     import psutil
 
     calls = []
+    if resume:
+        from rag.cache import PAGE_CACHE_DIR
+
+        for cached in resume.glob("*.json"):
+            shutil.copyfile(cached, Path(PAGE_CACHE_DIR) / cached.name)
+
+    # A newer worker keeps page outputs under the chat, separate from each
+    # version. Only use the matching local pipeline signature or a legacy run.
+    from rag.cache import CACHE_DIR
+
+    shared = source.parent / "shared" / Path(CACHE_DIR).name / "pages"
+    legacy = source / "cache" / "pages"
 
     def replay(path):
         key = hash_bytes(Path(path).read_bytes())
         calls.append(key)
         time.sleep(0.5)
-        return json.loads(
-            (source / "cache" / "pages" / (key + ".json")).read_text("utf8")
-        )["text"]
+        page = legacy / (key + ".json")
+        if not page.exists():
+            page = shared / (key + ".json")
+        return json.loads(page.read_text("utf8"))["text"]
 
     if not live:
         vision._smart_image_to_text_uncached = replay
@@ -110,6 +129,19 @@ with open(os.devnull, "w", encoding="utf8") as sink, contextlib.redirect_stdout(
             for line in Path("processing.jsonl").read_text().splitlines()
         ]
         counts = next(e for e in events if e["stage"] == "passages")
+        assert not any(
+            e["stage"] in {"classify", "subtype", "analyze", "ocr"} for e in events
+        )
+
+        def evidence(items):
+            return Counter(
+                (item["metadata"]["stable_id"], item["page_content"]) for item in items
+            )
+
+        assert not (
+            evidence(records)
+            - evidence(json.loads(Path("chunks.json").read_text("utf8")))
+        )
         record(
             add_seconds=round(elapsed, 2),
             reused=counts["reused"],

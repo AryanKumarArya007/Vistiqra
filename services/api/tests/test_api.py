@@ -68,7 +68,9 @@ class Processing(unittest.TestCase):
             os.environ, AI_API_KEY="test", SERVICE_SECRET="k" * 40
         ), patch.object(
             main, "worker"
-        ) as worker:
+        ) as worker, patch.object(
+            main, "put"
+        ) as persist:
             worker.start.side_effect = [False, True]
             worker.status = "private filename"
             token = jwt.encode(
@@ -91,7 +93,9 @@ class Processing(unittest.TestCase):
             self.assertEqual(
                 poll(), {"pending": True, "progress": "Waiting for the document worker"}
             )
+            persist.assert_not_called()
             self.assertEqual(poll(), {"ready": True})
+            persist.assert_called_once()
             worker.ask.assert_not_called()
 
     def test_windows_worker_output(self):

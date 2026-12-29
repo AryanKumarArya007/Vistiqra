@@ -20,6 +20,38 @@ def seconds(value):
     )
 
 
+def retry_delay(headers, exc, attempt):
+    wait = seconds(headers.get("retry-after"))
+    if wait > 0:
+        return wait
+    if getattr(exc, "status_code", None) == 429:
+        # Some provider errors carry the reset duration only in the message.
+        match = re.search(r"try again in\s+([0-9.hms]+)", str(exc), re.I)
+        return (seconds(match[1].rstrip(".")) if match else 0) or 15 * 2**attempt
+    return 2 * 2**attempt
+
+
+class VisionDailyLimit(RuntimeError):
+    status_code = 429
+
+
+class VisionOutputLimit(RuntimeError):
+    status_code = 429
+
+
+def output_limit(exc):
+    if getattr(exc, "status_code", None) != 429:
+        return None
+    match = re.search(
+        r"output tokens per minute[^:]*:\s*Limit\s+(\d+),\s*Requested\s+(\d+)",
+        str(exc),
+        re.I,
+    )
+    if match and int(match[1]) < int(match[2]):
+        return int(match[1])
+    return None
+
+
 def transient(exc):
     return getattr(exc, "status_code", None) in {408, 429, 500, 502, 503, 504} or type(
         exc
@@ -86,15 +118,21 @@ class Scheduler:
             except Exception as exc:
                 status = getattr(exc, "status_code", None)
                 event("vision_error", status=status, attempt=attempt + 1)
-                if status not in {408, 429, 500, 502, 503, 504} and type(
-                    exc
-                ).__name__ not in {"APIConnectionError", "APITimeoutError"}:
+                limit = output_limit(exc)
+                if limit:
+                    event("vision_output_limit", limit=limit)
+                    raise VisionOutputLimit(limit) from exc
+                if not transient(exc):
                     raise
                 headers = getattr(getattr(exc, "response", None), "headers", {})
-                delay = (
-                    seconds(headers.get("retry-after"))
-                    or (15 if status == 429 else 2) * 2**attempt
-                )
+                delay = retry_delay(headers, exc, attempt)
+                if (
+                    status == 429
+                    and delay > 120
+                    and "tokens per day" in str(exc).lower()
+                ):
+                    event("vision_daily_limit", seconds=delay)
+                    raise VisionDailyLimit() from exc
                 if attempt == 3 or delay > 120:
                     raise
                 event("vision_retry", status=status, seconds=delay)

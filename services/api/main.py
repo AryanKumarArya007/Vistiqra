@@ -143,10 +143,10 @@ def ask(request: Request, body: dict):
                 else "Waiting for the document worker"
             )
             return {"pending": True, "progress": progress}
-        if body.get("prepare_only"):
-            return {"ready": True}
         if not body.get("indexed"):
             put(snapshot)
+        if body.get("prepare_only"):
+            return {"ready": True}
         return worker.ask(body["query"], body["history"])
     except WorkerFailure as exc:
         print("Worker failure:", exc, flush=True)
@@ -154,6 +154,21 @@ def ask(request: Request, body: dict):
             raise HTTPException(
                 413,
                 "The AI provider rejected the size of the question and retrieved passages. Try a narrower question.",
+            )
+        if exc.kind == "IncompleteVision":
+            raise HTTPException(
+                503,
+                "Vision analysis ended before the page was complete. Retry to resume from completed pages.",
+            )
+        if exc.kind == "VisionDailyLimit":
+            raise HTTPException(
+                429,
+                "The vision model reached its daily token limit. Completed pages are cached locally. Retry when more tokens are available.",
+            )
+        if exc.kind == "VisionOutputLimit":
+            raise HTTPException(
+                429,
+                "The vision model's output limit is too low for full page analysis. Check the model limits before retrying.",
             )
         if exc.status == 429:
             raise HTTPException(

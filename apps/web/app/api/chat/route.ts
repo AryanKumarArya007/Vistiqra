@@ -202,6 +202,12 @@ export async function POST(request: Request) {
           indexed: chat.indexed,
           prepare_only: true,
         });
+        if (result.ready && !chat.indexed) {
+          await collection.updateOne(
+            { ...access, owner: chat.owner, files: chat.files },
+            { $set: { indexed: true } },
+          );
+        }
         return json(result, { status: result.pending ? 202 : 200 });
       }
       case "ask": {

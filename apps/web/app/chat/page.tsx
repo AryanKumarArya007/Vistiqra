@@ -35,6 +35,7 @@ export default function Workspace() {
     [query, write] = useState(""),
     [busy, status] = useState("Connecting…"),
     [error, report] = useState(""),
+    [progress, setProgress] = useState(""),
     [pending, asking] = useState("");
   const [side, toggle] = useState(true),
     [modal, show] = useState(false),
@@ -46,7 +47,54 @@ export default function Workspace() {
     once = useRef(false);
   const files = chat?.files || [],
     limits = session.limits;
+  const job = useRef<{ key: string; done: Promise<boolean> } | null>(null);
+  function cancelPreparation() {
+    job.current = null;
+    setProgress("");
+  }
+  useEffect(
+    () => () => {
+      job.current = null;
+    },
+    [],
+  );
+  function prepare(c: Chat) {
+    const key = c.id + "/" + c.files.length;
+    if (job.current?.key === key) return job.current.done;
+    const task = { key, done: Promise.resolve(false) };
+    job.current = task;
+    setProgress("Preparing documents…");
+    task.done = (async () => {
+      const start = Date.now();
+      try {
+        while (job.current === task) {
+          const result = await action("prepare", { id: c.id });
+          if (job.current !== task) return false;
+          if (result.ready) return true;
+          if (!result.pending) throw Error("Could not prepare documents.");
+          const elapsed = Math.floor((Date.now() - start) / 1000);
+          setProgress(
+            (result.progress || "Processing documents") +
+              " · " +
+              Math.floor(elapsed / 60) +
+              ":" +
+              String(elapsed % 60).padStart(2, "0"),
+          );
+          await new Promise((resolve) => setTimeout(resolve, 3500));
+        }
+      } catch (e) {
+        if (job.current === task)
+          report(e instanceof Error ? e.message : "Try again.");
+      } finally {
+        if (job.current === task) cancelPreparation();
+      }
+      return false;
+    })();
+    return task.done;
+  }
   function select(c: Chat | null) {
+    if (job.current && job.current.key !== c?.id + "/" + c?.files.length)
+      cancelPreparation();
     change(c);
     if (c) sessionStorage.setItem("current", c.id);
     else sessionStorage.removeItem("current");
@@ -155,6 +203,7 @@ export default function Workspace() {
         }
       }
       report(errors.join(" • "));
+      if (c.files.length > files.length) void prepare(c);
       await refresh();
     });
   }
@@ -170,32 +219,20 @@ export default function Workspace() {
     status("Preparing documents and searching…");
     run(async () => {
       try {
-        const start = Date.now();
-        while (true) {
-          let result = await action("prepare", { id: chat.id });
-          if (result.ready) {
-            status("Searching documents and writing the answer…");
-            result = await action("ask", { query: text, id: chat.id });
-          }
+        while (await prepare(chat)) {
+          status("Searching documents and writing the answer…");
+          const result = await action("ask", { query: text, id: chat.id });
           if (!result.pending) {
             select(result);
-            break;
+            await refresh();
+            return;
           }
-          const elapsed = Math.floor((Date.now() - start) / 1000);
-          status(
-            result.progress +
-              " · " +
-              Math.floor(elapsed / 60) +
-              ":" +
-              String(elapsed % 60).padStart(2, "0"),
-          );
-          await new Promise((resolve) => setTimeout(resolve, 3500));
         }
+        write(text);
       } catch (e) {
         write(text);
         throw e;
       }
-      await refresh();
     });
   }
   function edit(op: string) {
@@ -398,10 +435,10 @@ export default function Workspace() {
                 {error}
               </div>
             )}
-            {busy && (
+            {(busy || progress) && (
               <p className="progress" role="status">
                 <LoaderCircle size={16} className="animate-spin" />
-                {busy}
+                {progress || busy}
               </p>
             )}
             <div className="composer">
