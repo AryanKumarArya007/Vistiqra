@@ -16,10 +16,12 @@ TOP_CONTEXT = 15
 
 
 @timed("reranking")
-def rank(query, docs, stable_id_to_chunk, parent_store):
+def rank(query, docs, stable_id_to_chunk, parent_store, sections=None):
     rerank_start = time.time()
 
-    pairs = [(query, doc.page_content) for doc in docs]
+    pairs = [
+        (query, sections.passage(doc) if sections else doc.page_content) for doc in docs
+    ]
 
     scores = reranker.predict(pairs)
 

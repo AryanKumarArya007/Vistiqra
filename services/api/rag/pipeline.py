@@ -15,6 +15,7 @@ from .search import lexical_index, search
 from .tables import table_documents
 from .vectors import dense_index
 from .listed_table import listed_table
+from .sections import Sections
 
 
 class KnowledgeBase:
@@ -44,6 +45,7 @@ class KnowledgeBase:
         report("Building search index")
         self.by_id = {c.metadata.get("stable_id"): c for c in self.chunks}
         self.parents = parents(self.chunks)
+        self.sections = Sections(self.chunks)
         self.bm25 = lexical_index(self.chunks)
         self.retriever = dense_index(self.chunks)
 
@@ -62,6 +64,6 @@ class KnowledgeBase:
             for item in history[-20:]
         ]
         docs = search(query, self.retriever, self.bm25, self.chunks)
-        context, hits = rank(query, docs, self.by_id, self.parents)
+        context, hits = rank(query, docs, self.by_id, self.parents, self.sections)
         text, raw = answer_with_fallback(answer, query, context, hits, messages)
         return {"text": text, "raw": raw}
