@@ -44,6 +44,15 @@ export class Problem extends Error {
     super(message);
   }
 }
+// Older turns stored the model text without its per-answer reference map.
+// A later retrieval can assign the same ID to a completely different page.
+function displayMessage({ role, text }: Message) {
+  if (role === "user") return { role, text };
+  const legacy =
+    /[【［\[(（〔]\s*DOC\s*#?\s*\d+(?:(?:\s*[,;，、&/]\s*|\s+)(?:DOC\s*)?\d+)*\s*[】］\])）〕]|(?<![\w/=#.-])DOC[ \t]*#?[ \t]*\d+(?!\w|\.\w)/gi;
+  return { role, text: text.replace(legacy, "[Page unavailable]") };
+}
+
 export function publicChat(chat: Chat & { _id: ObjectId }) {
   return {
     id: chat._id,
@@ -51,7 +60,7 @@ export function publicChat(chat: Chat & { _id: ObjectId }) {
     guest: !!chat.expires,
     expires: chat.expires,
     files: chat.files.map(({ name, size, pages }) => ({ name, size, pages })),
-    messages: chat.messages.map(({ role, text }) => ({ role, text })),
+    messages: chat.messages.map(displayMessage),
   };
 }
 let indices: Promise<unknown> | undefined;
