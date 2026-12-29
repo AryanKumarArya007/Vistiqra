@@ -60,7 +60,7 @@ def _index(chunks):
     return tables, pages, chains
 
 
-def continuations(hits, chunks):
+def continuations(hits, chunks, sections=None):
     tables, pages, chains = _index(chunks)
     added = {}
     for hit in hits:
@@ -82,6 +82,9 @@ def continuations(hits, chunks):
 
         # For prose, include the opposite side of a page break even if the
         # second page has no matching terms. Keep the original citation.
+        if sections and sections.members.get(anchor):
+            # The section index can distinguish a continuation from a new topic.
+            continue
         if matched or key not in pages or hit.metadata.get("type") == "table_row":
             continue
         file, digest, page = key

@@ -1,6 +1,7 @@
 """Query-time structure for saved indexes. Never write inferred text to Chroma."""
 
 from collections import defaultdict
+from langchain_core.documents import Document
 import re
 from .neighbors import get_dedup_key
 
@@ -36,6 +37,7 @@ class Sections:
         self.members = defaultdict(list)
         self.titles = {}
         self.by_page = defaultdict(list)
+        self.fragments = defaultdict(list)
         current = {}
         for doc in chunks:
             if doc.metadata.get("type") == "table_row" or doc.metadata.get(
@@ -62,6 +64,39 @@ class Sections:
                     self.members[key].append(section)
                     self.groups[section].append(doc)
                 self.by_page[file, page(doc)].append((line, section))
+                self.fragments[section, key].append(line)
+
+    def expand(self, hits, linked, budget=10000):
+        """Grow outward from ranked text hits, stopping at section boundaries."""
+        used = {get_dedup_key(d) for d in [*hits, *linked]}
+        extra = {}
+        for hit in hits:
+            anchor = get_dedup_key(hit)
+            if hit.metadata.get("is_vision_content"):
+                continue
+            for section in reversed(self.members.get(anchor, ())):
+                docs = self.groups[section]
+                center = next(
+                    i for i, d in enumerate(docs) if get_dedup_key(d) == anchor
+                )
+                for i in sorted(range(len(docs)), key=lambda i: abs(i - center)):
+                    doc = docs[i]
+                    key = get_dedup_key(doc)
+                    if key in used:
+                        continue
+                    if key in extra:
+                        if anchor not in extra[key].metadata["continuation_for"]:
+                            extra[key].metadata["continuation_for"].append(anchor)
+                        continue
+                    text = "\n".join(self.fragments[section, key])
+                    if len(text) > budget:
+                        break
+                    budget -= len(text)
+                    extra[key] = Document(
+                        page_content=text,
+                        metadata={**doc.metadata, "continuation_for": [anchor]},
+                    )
+        return sorted(extra.values(), key=lambda d: d.metadata.get("chunk_id", 0))
 
     def title(self, doc):
         groups = self.members.get(get_dedup_key(doc))

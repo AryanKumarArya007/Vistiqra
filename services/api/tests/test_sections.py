@@ -15,6 +15,21 @@ def part(n, text, file="a.pdf"):
 
 
 class Structure(TestCase):
+    def test_follow_section_in_both_directions(self):
+        docs = [
+            part(1, "## Travel\nFirst"),
+            part(2, "Middle"),
+            part(3, "Final\n## Refunds\nExclude"),
+            part(4, "Separate"),
+        ]
+        index = Sections(docs)
+        result = index.expand([docs[1]], [])
+        self.assertEqual(
+            [x.page_content for x in result], ["## Travel\nFirst", "Final"]
+        )
+        self.assertEqual(index.expand([docs[1]], [], budget=2), [])
+        self.assertEqual(index.expand([docs[1]], result), [])
+
     def test_table_semantics(self):
         docs = [
             part(1, "## Freight\nDestination\nPrice"),

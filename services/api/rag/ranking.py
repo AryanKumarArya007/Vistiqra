@@ -90,7 +90,9 @@ def rank(query, docs, stable_id_to_chunk, parent_store, sections=None):
     rest = [d for d in sorted_candidates if get_dedup_key(d) not in must_include_keys]
 
     hits = [doc for doc, _ in ranked_docs[:5]]
-    linked = continuations(hits, stable_id_to_chunk.values())
+    linked = continuations(hits, stable_id_to_chunk.values(), sections)
+    if sections:
+        linked.extend(sections.expand(hits, linked))
     linked_keys = {get_dedup_key(doc) for doc in linked}
     top_docs = linked + [
         doc for doc in must_have + rest if get_dedup_key(doc) not in linked_keys
