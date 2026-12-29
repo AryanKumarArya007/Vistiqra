@@ -86,4 +86,6 @@ def rank(query, docs, stable_id_to_chunk, parent_store):
 
     top_docs = must_have + rest
     top_docs = top_docs[:TOP_CONTEXT]
-    return top_docs
+    # The expanded list is in document order. Keep relevance order separately
+    # so a size retry does not simply drop files later in the alphabet.
+    return top_docs, [doc for doc, _ in ranked_docs[:5]]

@@ -4,6 +4,7 @@ import json
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage
 from .answer import answer
+from .context_retry import answer_with_fallback
 from .progress import report
 from .chunks import prepare
 from .loaders import load_folder
@@ -51,6 +52,6 @@ class KnowledgeBase:
             for item in history[-20:]
         ]
         docs = search(query, self.retriever, self.bm25, self.chunks)
-        context = rank(query, docs, self.by_id, self.parents)
-        text, raw = answer(query, context, messages)
+        context, hits = rank(query, docs, self.by_id, self.parents)
+        text, raw = answer_with_fallback(answer, query, context, hits, messages)
         return {"text": text, "raw": raw}
