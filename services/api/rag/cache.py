@@ -14,8 +14,13 @@ CHUNK_CACHE_DIR = os.path.join(
     CACHE_DIR, "chunks"
 )  # per-file chunked + metadata-tagged output
 
-for _dir in (PAGE_CACHE_DIR, DOC_CACHE_DIR, CHUNK_CACHE_DIR):
-    os.makedirs(_dir, exist_ok=True)
+
+def ensure_cache():
+    for directory in (PAGE_CACHE_DIR, DOC_CACHE_DIR, CHUNK_CACHE_DIR):
+        os.makedirs(directory, exist_ok=True)
+
+
+ensure_cache()
 
 
 def hash_file(file_path: str) -> str:

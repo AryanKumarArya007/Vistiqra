@@ -1,4 +1,4 @@
-"""One knowledge base per worker process and working directory."""
+"""Per-chat search state. The process shares only model weights across loads."""
 
 import json
 from .metrics import timed
@@ -45,6 +45,10 @@ class KnowledgeBase:
         self.parents = parents(self.chunks)
         self.bm25 = lexical_index(self.chunks)
         self.retriever = dense_index(self.chunks)
+
+    def close(self):
+        self.retriever.vectorstore._client.close()
+        table_documents.clear()
 
     def ask(self, query, history):
         messages = [

@@ -8,6 +8,17 @@ from worker import Worker, WorkerFailure, output_sink
 
 
 class Processing(unittest.TestCase):
+    def test_switch_keeps_model_process(self):
+        worker = Worker()
+        worker.ready = True
+        worker.process = Mock()
+        worker.pipe = Mock()
+        worker.folder = Path("one")
+        self.assertFalse(worker.start(Path("two")))
+        worker.pipe.send.assert_called_once_with(("load", Path("two")))
+        self.assertFalse(worker.ready)
+        worker.process.terminate.assert_not_called()
+
     def test_provider_rejection_keeps_loaded_index(self):
         worker = Worker()
         worker.ready = True

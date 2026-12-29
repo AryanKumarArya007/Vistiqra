@@ -2,6 +2,7 @@ from .metrics import timed
 from .cache import FORCE_REBUILD
 from langchain_chroma import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
+from functools import lru_cache
 import json
 import os
 import shutil
@@ -27,14 +28,20 @@ def save_embedded_files_manifest(file_hashes):
         json.dump(sorted(file_hashes), f)
 
 
-@timed("embedding_index")
-def dense_index(chunks):
-    embeddings = HuggingFaceEmbeddings(
+@lru_cache(maxsize=1)
+def embedding_model():
+    return HuggingFaceEmbeddings(
         model_name="BAAI/bge-large-en-v1.5",
         model_kwargs={"device": "cpu"},
         encode_kwargs={"normalize_embeddings": True},
     )
 
+
+@timed("embedding_index")
+def dense_index(chunks):
+    embeddings = embedding_model()
+    # Chroma keys its client registry by path, not the current directory.
+    directory = os.path.abspath(CHROMA_DB_DIR)
     start = time.time()
     if FORCE_REBUILD and os.path.exists(CHROMA_DB_DIR):
         print("FORCE_REBUILD=True — wiping existing Chroma database")
@@ -43,9 +50,7 @@ def dense_index(chunks):
     if os.path.exists(CHROMA_DB_DIR) and os.listdir(CHROMA_DB_DIR):
         print("Existing Chroma database found")
 
-        vectorstore = Chroma(
-            persist_directory=CHROMA_DB_DIR, embedding_function=embeddings
-        )
+        vectorstore = Chroma(persist_directory=directory, embedding_function=embeddings)
 
         embedded_hashes = load_embedded_files_manifest()
 
@@ -78,7 +83,7 @@ def dense_index(chunks):
         print("Creating new Chroma database...")
 
         vectorstore = Chroma.from_documents(
-            documents=chunks, embedding=embeddings, persist_directory=CHROMA_DB_DIR
+            documents=chunks, embedding=embeddings, persist_directory=directory
         )
 
         save_embedded_files_manifest({c.metadata.get("file_hash") for c in chunks})

@@ -1,4 +1,4 @@
-"""Isolate legacy relative paths and in-memory table state in a chat process."""
+"""One serial model process. Switch chat directories only between complete jobs."""
 
 import os
 import time
@@ -53,17 +53,34 @@ def run(folder, pipe):
             return
         while True:
             try:
-                q, history = pipe.recv()
+                operation, payload = pipe.recv()
             except EOFError:
                 return
             try:
-                pipe.send(base.ask(q, history))
+                if operation == "load":
+                    from rag.cache import ensure_cache
+
+                    base.close()
+                    base = None
+                    os.chdir(payload)
+                    ensure_cache()
+                    progress.report("Reading documents")
+                    base = KnowledgeBase(snapshot=Path("chunks.json"))
+                    pipe.send({"ready": True})
+                elif operation == "ask":
+                    pipe.send(base.ask(*payload))
+                else:
+                    raise ValueError("Unknown worker command")
             except Exception as exc:
                 code = getattr(exc, "status_code", None)
                 pipe.send(
                     {
                         "failure": type(exc).__name__,
-                        "stage": "answer generation",
+                        "stage": (
+                            "answer generation"
+                            if operation == "ask"
+                            else "document indexing"
+                        ),
                         "status": code if isinstance(code, int) else None,
                     }
                 )
@@ -120,6 +137,13 @@ class Worker:
             not self.ready or time.monotonic() - self.last_progress < 12
         ):
             return False
+        if self.process and self.process.is_alive():
+            self.ready = False
+            self.folder = folder
+            self.status = "Opening chat index"
+            self.last_progress = time.monotonic()
+            self.pipe.send(("load", folder))
+            return False
         self.stop()
         ctx = get_context("spawn")
         self.pipe, child = ctx.Pipe()
@@ -147,5 +171,5 @@ class Worker:
 
     def ask(self, query, history):
         self.last_progress = 0
-        self.pipe.send((query, history))
+        self.pipe.send(("ask", (query, history)))
         return self.receive()
