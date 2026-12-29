@@ -1,13 +1,73 @@
 import os, tempfile, time, hashlib
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 import unittest, jwt
 from fastapi.testclient import TestClient
 import main, storage
-from worker import WorkerFailure, output_sink
+from worker import Worker, WorkerFailure, output_sink
 
 
 class Processing(unittest.TestCase):
+    def test_progress_outlives_old_timeout_and_keeps_worker(self):
+        worker = Worker()
+        worker.process = Mock()
+        worker.folder = Path("one")
+        worker.pipe = Mock()
+        worker.pipe.poll.side_effect = [True, True, False, False, True, True]
+        worker.pipe.recv.side_effect = [{"progress": "Page 2"}, {"ready": True}]
+        worker.last_progress = 0
+        with patch("worker.time.monotonic", return_value=310):
+            self.assertFalse(worker.start(Path("one")))
+            self.assertEqual(worker.status, "Page 2")
+        with patch("worker.time.monotonic", return_value=650):
+            self.assertFalse(worker.start(Path("two")))
+            self.assertTrue(worker.start(Path("one")))
+        worker.process.terminate.assert_not_called()
+
+    def test_stalled_index_is_released(self):
+        worker = Worker()
+        worker.process = Mock()
+        worker.folder = Path("one")
+        worker.pipe = Mock()
+        worker.pipe.poll.return_value = False
+        with patch("worker.time.monotonic", return_value=500):
+            with self.assertRaises(TimeoutError):
+                worker.start(Path("one"))
+        self.assertIsNone(worker.process)
+
+    def test_preparing_never_generates_an_answer(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(
+            main, "ROOT", Path(folder)
+        ), patch.dict(
+            os.environ, AI_API_KEY="test", SERVICE_SECRET="k" * 40
+        ), patch.object(
+            main, "worker"
+        ) as worker:
+            worker.start.side_effect = [False, True]
+            worker.status = "private filename"
+            token = jwt.encode(
+                dict(chat="a" * 24, op="ask", exp=time.time() + 60),
+                "k" * 40,
+                algorithm="HS256",
+            )
+
+            def poll():
+                return (
+                    TestClient(main.app)
+                    .post(
+                        "/ask",
+                        json={"files": [], "prepare_only": True},
+                        headers={"Authorization": "Bearer " + token},
+                    )
+                    .json()
+                )
+
+            self.assertEqual(
+                poll(), {"pending": True, "progress": "Waiting for the document worker"}
+            )
+            self.assertEqual(poll(), {"ready": True})
+            worker.ask.assert_not_called()
+
     def test_windows_worker_output(self):
         with output_sink() as sink:
             self.assertEqual(sink.encoding, "utf-8")

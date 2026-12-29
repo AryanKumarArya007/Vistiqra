@@ -1,4 +1,5 @@
 from .tables import create_row_documents
+from .progress import report
 from .tables import detect_table_title
 from .tables import table_to_markdown
 from .vision import smart_image_to_text
@@ -17,6 +18,9 @@ def load_pdf_with_ocr(pdf_path):
     pdf_plumber = pdfplumber.open(pdf_path)
 
     for page_num in range(len(pdf)):
+        report(
+            f"Reading {os.path.basename(pdf_path)} · page {page_num + 1} of {len(pdf)}"
+        )
         page = pdf[page_num]
 
         text = page.get_text().strip()

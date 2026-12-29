@@ -4,6 +4,7 @@ import json
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage
 from .answer import answer
+from .progress import report
 from .chunks import prepare
 from .loaders import load_folder
 from .neighbors import parents
@@ -36,6 +37,7 @@ class KnowledgeBase:
                 "utf8",
             )
             tmp.replace(snapshot)
+        report("Building search index")
         self.by_id = {c.metadata.get("stable_id"): c for c in self.chunks}
         self.parents = parents(self.chunks)
         self.bm25 = lexical_index(self.chunks)

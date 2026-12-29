@@ -1,6 +1,7 @@
 """Isolate legacy relative paths and in-memory table state in a chat process."""
 
 import os
+import time
 from pathlib import Path
 from multiprocessing import get_context
 from contextlib import redirect_stdout, redirect_stderr
@@ -29,8 +30,11 @@ def run(folder, pipe):
         stage = "model loading"
         try:
             from rag.pipeline import KnowledgeBase
+            from rag import progress
 
             stage = "document indexing"
+            progress.send = pipe.send
+            progress.report("Reading documents")
             base = KnowledgeBase(snapshot=Path("chunks.json"))
             pipe.send({"ready": True})
         except Exception as exc:
@@ -50,6 +54,9 @@ def run(folder, pipe):
 class Worker:
     process = None
     folder = None
+    ready = False
+    last_progress = 0.0
+    status = "Loading models"
 
     def stop(self):
         if self.process:
@@ -59,6 +66,7 @@ class Worker:
                 self.process.kill()
             self.pipe.close()
         self.process = self.folder = None
+        self.ready = False
 
     def receive(self):
         if not self.pipe.poll(220):
@@ -71,17 +79,50 @@ class Worker:
         return result
 
     def start(self, folder):
-        if self.folder == folder and self.process.is_alive():
-            return
+        """Start once and poll the pipe without tying up the HTTP request."""
+        if self.process and self.folder == folder:
+            if not self.ready:
+                self.poll_index()
+                return self.ready
+            if self.process.is_alive():
+                return True
+        if self.process and not self.ready:
+            try:
+                self.poll_index()
+            except (WorkerFailure, EOFError, TimeoutError):
+                self.stop()
+        # Give the preparing chat time to send its answer request before
+        # a competing poll replaces its freshly initialized index.
+        if self.process and (
+            not self.ready or time.monotonic() - self.last_progress < 12
+        ):
+            return False
         self.stop()
         ctx = get_context("spawn")
         self.pipe, child = ctx.Pipe()
         self.folder = folder
+        self.last_progress = time.monotonic()
+        self.status = "Loading models"
         self.process = ctx.Process(target=run, args=(folder, child), daemon=False)
         self.process.start()
         child.close()
-        self.receive()
+        return False
+
+    def poll_index(self):
+        while self.pipe.poll():
+            event = self.receive()
+            self.last_progress = time.monotonic()
+            if event.get("ready"):
+                self.ready = True
+                return
+            self.status = event["progress"]
+        # Allow a long document to keep making progress, but free the
+        # worker if an individual model load or page gets stuck.
+        if time.monotonic() - self.last_progress > 480:
+            self.stop()
+            raise TimeoutError()
 
     def ask(self, query, history):
+        self.last_progress = 0
         self.pipe.send((query, history))
         return self.receive()

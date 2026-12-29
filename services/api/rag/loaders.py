@@ -1,4 +1,5 @@
 from .cache import DOC_CACHE_DIR
+from .progress import report
 from .cache import hash_file
 from .cache import load_pickle_cache
 from .cache import save_pickle_cache
@@ -154,7 +155,8 @@ def load_folder(folder_path, strict=False):
     }
 
     for root, dirs, files in os.walk(folder_path):
-        for file in files:
+        for number, file in enumerate(files, 1):
+            report(f"Reading file {number} of {len(files)}")
             extension = os.path.splitext(file)[1].lower()
 
             if extension not in supported_extensions:

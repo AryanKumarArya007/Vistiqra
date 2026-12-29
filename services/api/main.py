@@ -134,7 +134,17 @@ def ask(request: Request, body: dict):
         snapshot = folder / "chunks.json"
         if not snapshot.exists() and body.get("indexed"):
             restore(snapshot, optional=True)
-        worker.start(folder)
+        if not worker.start(folder):
+            # A different chat may still be using the single worker.
+            # Its filename and progress belong only to its owner.
+            progress = (
+                worker.status
+                if worker.folder == folder
+                else "Waiting for the document worker"
+            )
+            return {"pending": True, "progress": progress}
+        if body.get("prepare_only"):
+            return {"ready": True}
         if not body.get("indexed"):
             put(snapshot)
         return worker.ask(body["query"], body["history"])
@@ -143,6 +153,7 @@ def ask(request: Request, body: dict):
         messages = {
             "AuthenticationError": "The AI provider rejected the API key. Check AI_API_KEY and restart the backend.",
             "RateLimitError": "AI request limit reached. Wait a minute or try a smaller document.",
+            "RequestEntityTooLargeError": "The retrieved context exceeds the AI provider's request size limit.",
             "APIConnectionError": "Cannot connect to the AI provider. Check the backend internet connection.",
             "NotFoundError": "AI model or endpoint unavailable. Check the configured model names.",
             "BadRequestError": "The AI provider rejected the request. Check the model and input size.",
@@ -162,7 +173,7 @@ def ask(request: Request, body: dict):
         raise HTTPException(
             503,
             (
-                "Document processing timed out."
+                "Processing stalled on one step. Retry to resume from the last cached page."
                 if isinstance(exc, TimeoutError)
                 else "Document storage or the Python worker is unavailable. Check the backend log."
             ),
