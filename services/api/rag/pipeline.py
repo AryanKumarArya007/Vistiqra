@@ -16,6 +16,8 @@ from .tables import table_documents
 from .vectors import dense_index
 from .listed_table import listed_table
 from .sections import Sections
+from .catalog import catalog, match_tables
+from .ranking import reranker
 
 
 class KnowledgeBase:
@@ -46,6 +48,7 @@ class KnowledgeBase:
         self.by_id = {c.metadata.get("stable_id"): c for c in self.chunks}
         self.parents = parents(self.chunks)
         self.sections = Sections(self.chunks)
+        self.tables = catalog(self.chunks, self.sections)
         self.bm25 = lexical_index(self.chunks)
         self.retriever = dense_index(self.chunks)
 
@@ -63,7 +66,11 @@ class KnowledgeBase:
             )
             for item in history[-20:]
         ]
+        matches = match_tables(query, self.tables, reranker)
         docs = search(query, self.retriever, self.bm25, self.chunks)
+        for table, score in matches:
+            if score > 0 and table.first not in docs:
+                docs.append(table.first)
         context, hits = rank(query, docs, self.by_id, self.parents, self.sections)
         text, raw = answer_with_fallback(answer, query, context, hits, messages)
         return {"text": text, "raw": raw}
