@@ -1,6 +1,7 @@
 *
 !*.py
 !requirements.txt
+!demo.zip
 !rag/
 !rag/*.py
 rag/__pycache__/

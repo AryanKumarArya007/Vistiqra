@@ -2,6 +2,8 @@
 
 Ask questions across a collection of files and check answers against their sources. Each chat has its own documents, search index and conversation history.
 
+Choose **Demo** on the homepage for a [temporary recruiter workspace](docs/demo.md) with five indexed files, instant examples and live follow-up questions. No sign-in or uploads are required.
+
 ![Vistiqra landing page](docs/screenshots/landing.png)
 
 [Deployment guide](docs/deployment.md) · [Pipeline baseline](docs/baseline.md) · [Mobile preview](docs/screenshots/mobile.png)

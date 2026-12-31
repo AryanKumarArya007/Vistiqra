@@ -8,7 +8,6 @@ from .answer import answer
 from .context_retry import answer_with_fallback
 from .progress import report
 from .chunks import prepare
-from .loaders import load_folder
 from .neighbors import parents
 from .ranking import rank
 from .search import lexical_index, search
@@ -25,17 +24,25 @@ from .continuations import _part
 
 class KnowledgeBase:
     @timed("knowledge_base")
-    def __init__(self, folder="mydir", snapshot=None):
+    def __init__(self, folder="mydir", snapshot=None, *, demo=False):
         table_documents.clear()
-        if snapshot and snapshot.exists():
+        self.demo = demo
+        if demo:
+            from .demo import DemoIndex
+
+            self.retriever = DemoIndex()
+            self.chunks = self.retriever.chunks
+        elif snapshot and snapshot.exists():
             self.chunks = [
                 Document(**entry) for entry in json.loads(snapshot.read_text("utf8"))
             ]
         else:
+            from .loaders import load_folder
+
             self.chunks = prepare(load_folder(folder, strict=bool(snapshot)))
         if not self.chunks:
             raise ValueError("No readable content found")
-        if snapshot and not snapshot.exists():
+        if not demo and snapshot and not snapshot.exists():
             tmp = snapshot.with_suffix(".tmp")
             tmp.write_text(
                 json.dumps(
@@ -53,10 +60,12 @@ class KnowledgeBase:
         self.sections = Sections(self.chunks)
         self.tables = catalog(self.chunks, self.sections)
         self.bm25 = lexical_index(self.chunks)
-        self.retriever = dense_index(self.chunks)
+        if not demo:
+            self.retriever = dense_index(self.chunks)
 
     def close(self):
-        self.retriever.vectorstore._client.close()
+        if not self.demo:
+            self.retriever.vectorstore._client.close()
         table_documents.clear()
 
     def ask(self, query, history):

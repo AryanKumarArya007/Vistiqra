@@ -41,7 +41,13 @@ def run(folder, pipe):
             stage = "document indexing"
             progress.send = pipe.send
             progress.report("Reading documents")
-            base = KnowledgeBase(snapshot=Path("chunks.json"))
+
+            def open_base():
+                if Path.cwd().name == "public-demo":
+                    return KnowledgeBase(demo=True)
+                return KnowledgeBase(snapshot=Path("chunks.json"))
+
+            base = open_base()
             pipe.send({"ready": True})
         except Exception as exc:
             pipe.send(
@@ -66,7 +72,7 @@ def run(folder, pipe):
                     os.chdir(payload)
                     ensure_cache()
                     progress.report("Reading documents")
-                    base = KnowledgeBase(snapshot=Path("chunks.json"))
+                    base = open_base()
                     pipe.send({"ready": True})
                 elif operation == "ask":
                     pipe.send(base.ask(*payload))
@@ -134,8 +140,13 @@ class Worker:
                 self.stop()
         # Give the preparing chat time to send its answer request before
         # a competing poll replaces its freshly initialized index.
+        # A preloaded demo has no pending upload to protect.
         if self.process and (
-            not self.ready or time.monotonic() - self.last_progress < 12
+            not self.ready
+            or (
+                self.folder.name != "public-demo"
+                and time.monotonic() - self.last_progress < 12
+            )
         ):
             return False
         if self.process and self.process.is_alive():

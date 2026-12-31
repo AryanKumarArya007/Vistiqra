@@ -6,6 +6,7 @@ import time
 import hashlib
 import shutil
 import threading
+from collections import deque
 from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 
@@ -20,12 +21,20 @@ from worker import Worker, WorkerFailure
 
 worker = Worker()
 lock = threading.Lock()
+demo_requests = deque()
 
 
 @asynccontextmanager
 async def lifespan(app):
-    yield
-    worker.stop()
+    if os.getenv("DEMO_PRELOAD") == "1" and (
+        os.getenv("AI_API_KEY") or os.getenv("GROQ_API_KEY")
+    ):
+        # Start the existing model process without blocking HTTP readiness.
+        demo_question({"prepare_only": True})
+    try:
+        yield
+    finally:
+        worker.stop()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -107,12 +116,47 @@ async def upload(request: Request):
 @app.post("/ask")
 def ask(request: Request, body: dict):
     data = claims(request, "ask")
+    return process_question(body, data["chat"])
+
+
+@app.post("/demo")
+def demo(request: Request, body: dict):
+    claims(request, "demo")
+    return process_question(body, None)
+
+
+def demo_question(body):
+    folder = ROOT / "public-demo"
+    warm = body.get("prepare_only")
+    # Opening the demo must never evict a visitor's active upload.
+    if warm and worker.folder and worker.folder != folder:
+        return {"ready": False}
+    folder.mkdir(parents=True, exist_ok=True)
+    if not worker.start(folder):
+        return {"pending": True}
+    if warm:
+        return {"ready": True}
+    # The single service keeps timestamps only, never transcripts or account IDs.
+    now = time.monotonic()
+    while demo_requests and now - demo_requests[0] >= 86400:
+        demo_requests.popleft()
+    if len(demo_requests) >= int(os.getenv("DEMO_DAILY_QUESTIONS", "200")) or (
+        len(demo_requests) >= 10 and now - demo_requests[-10] < 60
+    ):
+        raise HTTPException(429, "Live demo limit reached. Try a suggested question.")
+    demo_requests.append(now)
+    result = worker.ask(body["query"], body["history"])
+    return {"text": result["text"]}
+
+
+def process_question(body, chat):
     if not (os.getenv("AI_API_KEY") or os.getenv("GROQ_API_KEY")):
         raise HTTPException(503, "Configure the AI key on the Python service.")
-    chat = data["chat"]
     if not lock.acquire(timeout=4):
         raise HTTPException(429, "The document worker is busy. Try again shortly.")
     try:
+        if chat is None:
+            return demo_question(body)
         root = ROOT / chat
         version = hashlib.sha256(str(body["files"]).encode()).hexdigest()[:20]
         folder = root / version
