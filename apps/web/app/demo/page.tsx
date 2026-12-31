@@ -19,7 +19,7 @@ import { examples, fileURL } from "./examples";
 import "../chat/chat.css";
 import "./demo.css";
 
-type Message = { role: "user" | "assistant"; text: string; example?: boolean };
+type Message = { role: "user" | "assistant"; text: string };
 type Source = (typeof examples)[number];
 
 async function request(body: object, signal: AbortSignal) {
@@ -180,13 +180,16 @@ export default function Demo() {
   }, []);
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end", behavior: "instant" });
-  }, [messages, pending, suggest]);
+  }, [messages, pending]);
   function openSource(file: string, label: string) {
     const source = examples.find((s) => s.file === file);
     if (source)
       setPreview({ source, page: Number(label.match(/\d+/)?.[0]) || 1 });
   }
-  async function ask(value: string, example?: Source) {
+  async function ask(
+    value: string,
+    example?: Source["questions"][number] & { file: string },
+  ) {
     const query = value.trim();
     if (!query || pending) return;
     setSuggest(false);
@@ -206,7 +209,6 @@ export default function Demo() {
             " | Page " +
             example.page +
             "]",
-          example: true,
         },
       ]);
       return;
@@ -242,17 +244,6 @@ export default function Demo() {
       if (!controller.signal.aborted) setPending("");
     }
   }
-  const choices = (
-    <div className="choices">
-      {examples.map((x) => (
-        <button key={x.file} onClick={() => ask(x.question, x)}>
-          <span>{x.title}</span>
-          {x.question}
-          <ArrowUpRight size={16} />
-        </button>
-      ))}
-    </div>
-  );
   const empty = !messages.length && !pending;
   return (
     <main className="workspace demo">
@@ -299,9 +290,9 @@ export default function Demo() {
           })}
         </div>
         <div className="identity">
-          <b>DR</b>
+          <b>DU</b>
           <span>
-            Demo recruiter<em>Temporary profile</em>
+            Demo user<em>Temporary profile</em>
           </span>
         </div>
       </aside>
@@ -310,7 +301,7 @@ export default function Demo() {
           <button className="save phone-only" onClick={() => setLibrary(true)}>
             <Files />5 files
           </button>
-          <span className="desktop-only">Recruiter demo</span>
+          <span className="desktop-only">Demo chat</span>
           <div className="flex items-center gap-2">
             <button
               className="icon"
@@ -331,10 +322,7 @@ export default function Demo() {
               <div className="welcome">
                 <Layers size={27} />
                 <h1>Explore the demo</h1>
-                <p>
-                  Choose a question for an instant example, or ask your own.
-                </p>
-                {choices}
+                <p>Explore five files or choose a suggested question.</p>
               </div>
             ) : (
               <>
@@ -343,15 +331,11 @@ export default function Demo() {
                     {m.role === "user" ? (
                       m.text
                     ) : (
-                      <>
-                        {m.example && <small>Cached example</small>}
-                        <Answer text={m.text} openSource={openSource} />
-                      </>
+                      <Answer text={m.text} openSource={openSource} />
                     )}
                   </article>
                 ))}
                 {pending && <article className="user">{pending}</article>}
-                {suggest && choices}
                 <div ref={bottom} />
               </>
             )}
@@ -368,6 +352,7 @@ export default function Demo() {
                 Searching the demo library…
               </div>
             )}
+            <div className="prompt-hint">You can ask your own question</div>
             <div className="composer">
               <textarea
                 aria-label="Question"
@@ -388,18 +373,16 @@ export default function Demo() {
                 }}
               />
               <div className="row">
-                {!empty ? (
-                  <button
-                    className="save"
-                    disabled={!!pending}
-                    onClick={() => setSuggest(!suggest)}
-                  >
-                    <Lightbulb />
-                    {suggest ? "Hide questions" : "Suggested questions"}
-                  </button>
-                ) : (
-                  <span className="ready">5 files indexed</span>
-                )}
+                <span className="ready">5 files indexed</span>
+                <button
+                  className="save question-toggle"
+                  aria-expanded={suggest}
+                  aria-controls="questions"
+                  onClick={() => setSuggest(true)}
+                >
+                  <Lightbulb />
+                  Suggested questions
+                </button>
                 <button
                   className="send"
                   title="Send question"
@@ -415,6 +398,52 @@ export default function Demo() {
               provider.
             </p>
           </div>
+        </div>
+      </section>
+      {suggest && (
+        <button
+          className="question-shade"
+          aria-label="Dismiss questions"
+          onClick={() => setSuggest(false)}
+        />
+      )}
+      <section
+        className={"questions" + (suggest ? " visible" : "")}
+        id="questions"
+        aria-label="Suggested questions"
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setSuggest(false);
+        }}
+      >
+        <header className="row">
+          <h2>
+            <Lightbulb size={17} />
+            Suggested questions
+          </h2>
+          <button
+            className="icon question-toggle"
+            onClick={() => setSuggest(false)}
+            aria-label="Close questions"
+          >
+            <X />
+          </button>
+        </header>
+        <div className="choices">
+          {examples.map(({ title, file, questions }) => (
+            <div key={file}>
+              <h3>{title}</h3>
+              {questions.map((x) => (
+                <button
+                  key={x.question}
+                  disabled={!!pending}
+                  onClick={() => ask(x.question, { ...x, file })}
+                >
+                  {x.question}
+                  <ArrowUpRight size={15} />
+                </button>
+              ))}
+            </div>
+          ))}
         </div>
       </section>
       {preview && <Preview {...preview} close={() => setPreview(null)} />}

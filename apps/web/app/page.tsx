@@ -5,7 +5,6 @@ import {
   ScanText,
   BookOpenText,
   Layers,
-  Play,
 } from "lucide-react";
 import { Brand, Landscape } from "@/components/landscape";
 import { Eclipse } from "@/components/eclipse";
@@ -26,7 +25,7 @@ export default function Landing() {
             </nav>
             <div className="hero-actions">
               <a className="demo-link" href="/demo">
-                <Play size={14} /> Demo
+                Explore demo
               </a>
               <a className="pill" href="/chat">
                 Try Vistiqra <ArrowUpRight size={18} />

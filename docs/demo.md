@@ -1,11 +1,11 @@
-# Recruiter demo
+# Interactive demo
 
-Open `/demo` or choose **Demo** on the landing page. There is no shared login. The temporary recruiter profile is a display identity in the browser. Reset, leave or reload the page to clear the conversation. The demo never opens a MongoDB chat, saves messages in browser storage or adds items to Recents. It cannot add or change files.
+Open `/demo` or choose **Explore demo** on the landing page. There is no shared login. The temporary demo profile is a display identity in the browser. Reset, leave or reload the page to clear the conversation. The demo never opens a MongoDB chat, saves messages in browser storage or adds items to Recents. It cannot add or change files.
 
 ## What is cached
 
 - The five originals under `apps/web/public/demo` are public. Use only material suitable for anyone to download.
-- The five suggested questions in `apps/web/app/demo/examples.ts` have reviewed answers. They appear as cached examples and work without the Python service. They do not consume inference quota.
+- The ten suggested questions in `apps/web/app/demo/examples.ts` have reviewed answers. They work without the Python service. They do not consume inference quota.
 - `services/api/demo.zip` contains JSON passages and a NumPy matrix of normalized BGE vectors. The Python service reads it directly. The web client does not download the embeddings. Only new search queries need embedding.
 - A cold service may still need to load model weights. Opening the page requests a warm-up without replacing a different active chat. A custom question uses the regular hybrid retrieval, reranking and generation pipeline with the read-only vector index. The provider receives relevant passages, the question and recent conversation context. Provider retention policies still apply.
 

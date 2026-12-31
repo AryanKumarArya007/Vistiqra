@@ -15,7 +15,7 @@
 .demo-link:hover {
   background: #e4bf991a;
 }
-@media (max-width: 1100px) {
+@media (max-width: 1150px) {
   .hero .nav nav a:first-child {
     display: none;
   }
@@ -52,7 +52,35 @@
     width: 23px;
   }
 }
-@media (max-width: 340px) {
+@media (min-width: 761px) and (max-width: 940px) {
+  .hero-actions .pill,
+  .demo-link {
+    font-size: 13px;
+    padding: 12px 10px;
+    gap: 3px;
+  }
+  .hero .nav nav {
+    left: 41%;
+  }
+}
+@media (max-width: 410px) {
+  .hero-actions svg {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
+  .hero .brand {
+    font-size: 17px;
+  }
+  .hero .brand svg {
+    width: 18px;
+  }
+  .hero-actions {
+    gap: 4px;
+  }
+  .hero {
+    padding-inline: 4vw;
+  }
   .hero-actions .pill,
   .demo-link {
     padding: 10px 7px;
