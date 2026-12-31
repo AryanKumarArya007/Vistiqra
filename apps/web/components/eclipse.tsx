@@ -204,7 +204,8 @@ export function Eclipse() {
       const link =
         event.target instanceof Element ? event.target.closest("a") : null;
       const dest = link?.getAttribute("href");
-      if (dest !== "/chat" && dest !== "/chat?login=1") return;
+      if (dest !== "/chat" && dest !== "/chat?login=1" && dest !== "/demo")
+        return;
       event.preventDefault();
       void transition(dest);
     }

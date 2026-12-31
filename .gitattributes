@@ -1,0 +1,3 @@
+# These public originals are matched to the embedded passages by file digest.
+apps/web/public/demo/* -text
+services/api/demo.zip binary

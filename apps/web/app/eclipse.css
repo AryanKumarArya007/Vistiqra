@@ -1,3 +1,64 @@
+.hero-actions,
+.demo-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.demo-link {
+  padding: 13px 18px;
+  border-radius: 36px;
+  border: 1px solid #e4bf9966;
+  color: #f1d1ae;
+  gap: 7px;
+  font-weight: 500;
+}
+.demo-link:hover {
+  background: #e4bf991a;
+}
+@media (max-width: 1100px) {
+  .hero .nav nav a:first-child {
+    display: none;
+  }
+  .hero .nav nav {
+    left: 43%;
+  }
+  .hero .nav nav a {
+    padding: 9px;
+  }
+}
+@media (max-width: 760px) {
+  .hero-actions {
+    gap: 6px;
+  }
+  .demo-link {
+    font-size: 13px;
+    padding: 11px 10px;
+    gap: 4px;
+  }
+  .hero-actions .pill {
+    padding: 12px 10px;
+    gap: 4px;
+  }
+}
+@media (max-width: 390px) {
+  .hero-actions svg {
+    display: none;
+  }
+  .hero .brand {
+    font-size: 19px;
+    gap: 3px;
+  }
+  .hero .brand svg {
+    width: 23px;
+  }
+}
+@media (max-width: 340px) {
+  .hero-actions .pill,
+  .demo-link {
+    padding: 10px 7px;
+    font-size: 12px;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .home[data-zoom] .eclipse-track {
     height: 65svh;

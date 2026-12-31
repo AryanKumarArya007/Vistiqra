@@ -4,7 +4,13 @@ import remarkGfm from "remark-gfm";
 import { FileText } from "lucide-react";
 import { formatAnswer } from "@/lib/answer";
 
-export function Answer({ text }: { text: string }) {
+export function Answer({
+  text,
+  openSource,
+}: {
+  text: string;
+  openSource?: (file: string, page: string) => void;
+}) {
   const id = useId();
   const { markdown, sources } = formatAnswer(text);
   return (
@@ -67,11 +73,26 @@ export function Answer({ text }: { text: string }) {
                 ) : (
                   <FileText size={15} aria-hidden />
                 )}
-                <span>
-                  {file}
-                  {file && " · "}
-                  <em>{page}</em>
-                </span>
+                {openSource && file ? (
+                  <button
+                    className="source-link"
+                    onClick={() => openSource(file, page)}
+                  >
+                    {file}
+                    {file.endsWith(".pdf") && (
+                      <>
+                        {" "}
+                        · <em>{page}</em>
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <span>
+                    {file}
+                    {file && " · "}
+                    <em>{page}</em>
+                  </span>
+                )}
               </div>
             ))}
           </div>
