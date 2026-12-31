@@ -9,7 +9,8 @@ export type Session = {
   google: boolean;
   configured: boolean;
   recent: { id: string; title: string }[];
-  limits: { bytes: number; pages: number; files: number };
+  connectionError?: string;
+  connecting?: boolean;
 };
 export function Account({
   session,
@@ -60,12 +61,23 @@ export function Account({
       </button>
       <small>Vistiqra</small>
       <h2>{mode}</h2>
-      {!session.configured && (
-        <p>
-          Account setup is pending. Configure MongoDB and Better Auth to
-          continue.
-        </p>
+      {session.connecting && <p role="status">Connecting to your account…</p>}
+      {session.connectionError && (
+        <>
+          <p role="alert">{session.connectionError}</p>
+          <button className="outlineBtn" onClick={() => location.reload()}>
+            Retry connection
+          </button>
+        </>
       )}
+      {!session.connecting &&
+        !session.connectionError &&
+        !session.configured && (
+          <p>
+            Account setup is pending. Configure MongoDB and Better Auth to
+            continue.
+          </p>
+        )}
       {session.google && (login || signup) && (
         <button
           className="outlineBtn"

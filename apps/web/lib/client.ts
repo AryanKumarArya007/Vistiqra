@@ -24,6 +24,7 @@ export async function attach(file: File, id: string) {
   ).join("");
   const { url, token } = await action("upload", {
     name: file.name,
+    size: file.size,
     id,
     digest,
   });

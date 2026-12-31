@@ -28,7 +28,7 @@ export default function Workspace() {
     emailReady: false,
     google: false,
     recent: [],
-    limits: { files: 3, bytes: 10000000, pages: 50 },
+    connecting: true,
   });
   const [chat, change] = useState<Chat | null>(null),
     [query, write] = useState(""),
@@ -44,8 +44,7 @@ export default function Workspace() {
   const end = useRef<HTMLDivElement>(null),
     input = useRef<HTMLInputElement>(null),
     once = useRef(false);
-  const files = chat?.files || [],
-    limits = session.limits;
+  const files = chat?.files || [];
   const job = useRef<{ key: string; done: Promise<boolean> } | null>(null);
   function cancelPreparation() {
     job.current = null;
@@ -119,8 +118,21 @@ export default function Workspace() {
     once.current = true;
     if (innerWidth < 780) toggle(false);
     run(async () => {
-      const s = await refresh(),
-        params = new URLSearchParams(location.search);
+      const params = new URLSearchParams(location.search);
+      let s: Session;
+      try {
+        s = await refresh();
+      } catch (failure) {
+        const message =
+          failure instanceof Error ? failure.message : "Connection failed.";
+        setSession((current) => ({
+          ...current,
+          connecting: false,
+          connectionError: message,
+        }));
+        if (params.has("login") || params.has("token")) show(true);
+        throw failure;
+      }
       const token = params.get("token") || "";
       const id = params.get("save") || sessionStorage.getItem("current");
       history.replaceState(null, "", "/chat");
@@ -180,13 +192,6 @@ export default function Workspace() {
     if (busy || !list?.length) return;
     const incoming = Array.from(list);
     if (input.current) input.current.value = "";
-    if (
-      incoming.length + files.length > limits.files ||
-      [...files, ...incoming].reduce((n, f) => n + f.size, 0) > limits.bytes
-    ) {
-      report("This selection exceeds the upload limits.");
-      return;
-    }
     status("Preparing chat…");
     await run(async () => {
       let c = chat || (await action("new"));
@@ -398,11 +403,7 @@ export default function Workspace() {
             <div className="messages">
               {chat?.messages.map((m, i) => (
                 <article className={m.role} key={i}>
-                  {m.role === "assistant" ? (
-                    <Answer text={m.text} />
-                  ) : (
-                    m.text
-                  )}
+                  {m.role === "assistant" ? <Answer text={m.text} /> : m.text}
                 </article>
               ))}
               {pending && <article className="user">{pending}</article>}
@@ -461,7 +462,7 @@ export default function Workspace() {
                 />
                 <button
                   className="upload"
-                  disabled={!!busy || files.length >= limits.files}
+                  disabled={!!busy}
                   onClick={() => input.current?.click()}
                 >
                   <Plus size={18} />
@@ -479,12 +480,7 @@ export default function Workspace() {
             </div>
             <p className="note">
               {!files.length
-                ? limits.files +
-                  " files · " +
-                  limits.bytes / 1000000 +
-                  " MB · " +
-                  limits.pages +
-                  " pages per chat"
+                ? "Add documents, spreadsheets or images to begin."
                 : chat?.guest
                   ? "Temporary chat · Save before one hour of inactivity"
                   : "AI can make mistakes. Check the cited pages."}

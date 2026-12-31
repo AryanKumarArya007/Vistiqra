@@ -18,6 +18,9 @@ class UploadLimits(unittest.TestCase):
         self.assertEqual(pages("tables.xlsx", out.getvalue()), 2)
         self.assertEqual(pages("notes.txt", b"a" * 3001), 2)
 
+    def test_large_input(self):
+        self.assertGreater(pages("notes.txt", b"a" * 10_000_001), 50)
+
     def test_invalid_input(self):
         for name, data in [
             ("../notes.txt", b"test"),

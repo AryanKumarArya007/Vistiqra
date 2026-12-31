@@ -75,8 +75,6 @@ def save(data, body):
         raise HTTPException(400, str(exc)[:130])
     except Exception:
         raise HTTPException(400, "Unreadable or damaged file.")
-    if count > data["pages"]:
-        raise HTTPException(400, "This file exceeds the remaining page limit.")
     chat = data["chat"]
     with lock:
         if (ROOT / (chat + ".deleted")).exists() or data["exp"] < time.time():
@@ -101,7 +99,7 @@ async def upload(request: Request):
     body = bytearray()
     async for chunk in request.stream():
         if len(body) + len(chunk) > data["bytes"]:
-            raise HTTPException(413, "Upload is too large.")
+            raise HTTPException(413, "File size changed. Retry the upload.")
         body.extend(chunk)
     return await run_in_threadpool(save, data, bytes(body))
 

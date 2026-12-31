@@ -99,7 +99,7 @@ From the repository root, run `python services/api/cli.py mydir` with the Python
 
 ## Limits and data handling
 
-- Each chat starts with a limit of 3 files, 10 MB combined and 50 pages. Sheets, slides and image frames count individually. Text and DOCX use an estimate of 3,000 characters per page. The web uploader accepts modern Office files. Convert legacy DOC and XLS before uploading, or use the CLI with local converters.
+- Chats have no aggregate file count, byte or page caps. Daily quotas, file validation and hosting limits still apply. Sheets, slides and image frames count individually. Text and DOCX use an estimate of 3,000 characters per page. The web uploader accepts modern Office files. Convert legacy DOC and XLS before uploading, or use the CLI with local converters.
 - Guests can ask 10 questions per session. Temporary chats expire after one hour of inactivity. Save in the same browser before expiry. Physical cleanup runs separately. See [cleanup scheduling](docs/deployment.md#5-check-the-release).
 - Accounts can retain 10 chats and ask 30 questions per UTC day. Default shared caps are 200 successful questions and 60 upload tickets per day. Change them in apps/web/.env.
 - A single Python worker processes one chat at a time. Switching chats or adding documents can require model startup and reindexing. This deployment targets a low-traffic demo.

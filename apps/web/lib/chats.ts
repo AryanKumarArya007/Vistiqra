@@ -3,9 +3,6 @@ import { connect } from "./auth";
 import { ticket } from "./tickets";
 const number = (name: string, n: number) => Number(process.env[name]) || n;
 export const limits = {
-  files: number("MAX_FILES", 3),
-  bytes: number("MAX_BYTES", 10000000),
-  pages: number("MAX_PAGES", 50),
   saved: number("MAX_CHATS", 10),
   guest: number("GUEST_QUESTIONS", 10),
   user: number("ACCOUNT_QUESTIONS", 30),

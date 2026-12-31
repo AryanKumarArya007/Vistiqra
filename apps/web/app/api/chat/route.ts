@@ -29,8 +29,8 @@ export async function POST(request: Request) {
           new URL(process.env.BETTER_AUTH_URL || request.url).origin)
     )
       throw new Problem("Invalid request origin.", 403);
-    const { op, id, name, query, digest, receipt } = await request.json();
-    const config = { google, emailReady, limits, configured: configured() };
+    const { op, id, name, query, digest, receipt, size } = await request.json();
+    const config = { google, emailReady, configured: configured() };
     if (!configured()) {
       if (op === "init") return json({ ...config, user: null, recent: [] });
       throw new Problem(
@@ -170,28 +170,21 @@ export async function POST(request: Request) {
           )
         )
           throw new Problem("File or filename already in this chat.");
-        const bytes = limits.bytes - chat.files.reduce((n, f) => n + f.size, 0),
-          pages = limits.pages - chat.files.reduce((n, f) => n + f.pages, 0);
-        if (
-          chat.files.length >= limits.files ||
-          bytes < (file?.size || 1) ||
-          pages < (file?.pages || 1)
-        )
-          throw new Problem("Chat upload limit reached.");
         if (file)
           return update({
             files: [...chat.files, file],
             indexed: false,
             title: chat.title === "New chat" ? filename : chat.title,
           });
+        if (!Number.isSafeInteger(size) || size <= 0)
+          throw new Problem("Select a non-empty file.");
         await quota("uploads", limits.uploads);
         return json({
           url: api() + "/upload",
           token: ticket("upload", id, {
             name: filename,
             digest: hash,
-            bytes,
-            pages,
+            bytes: size,
           }),
         });
       }
@@ -264,7 +257,9 @@ export async function POST(request: Request) {
         error:
           e instanceof Problem
             ? e.message
-            : "Service unavailable. Check the server settings and retry.",
+            : e instanceof Error && e.name.startsWith("Mongo")
+              ? "Vistiqra cannot reach MongoDB. Check the database connection and try again."
+              : "Service unavailable. Check the server settings and retry.",
       },
       { status: e instanceof Problem ? e.status : 503 },
     );
