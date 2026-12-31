@@ -10,7 +10,15 @@
     position: relative;
     min-height: 100svh;
     background: #0e0d0c;
-    opacity: var(--reveal, 0);
+    opacity: 0;
+  }
+  .home[data-zoom] .lunar-disc {
+    will-change: transform;
+  }
+  .hero.zooming .landscape svg,
+  .hero.zooming .landscape path,
+  .hero.zooming .corona canvas {
+    animation-play-state: paused;
   }
   .home[data-zoom] .hero[inert] {
     visibility: hidden;
@@ -182,6 +190,10 @@
   outline: none;
 }
 @media (max-width: 760px) {
+  .hero {
+    height: 100dvh;
+    min-height: 0;
+  }
   .eclipse {
     width: min(28vw, 15svh);
     top: calc(83px + min(14vw, 7.5svh));
@@ -189,6 +201,39 @@
   }
   .hero h1 {
     margin-top: min(28vw, 15svh);
+  }
+}
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 1024px) {
+  .hero {
+    height: 100dvh;
+    min-height: 0;
+    padding: 3dvh 5vw 4dvh;
+  }
+  .hero .nav nav {
+    display: none;
+  }
+  .hero .pill {
+    padding: 10px 14px;
+    font-size: 13px;
+  }
+  .hero .eclipse {
+    top: 41%;
+    left: 82%;
+    width: min(17vw, 25dvh);
+  }
+  .hero h1 {
+    margin-top: 0;
+    font-size: min(11vw, 19dvh);
+  }
+  .heroBase {
+    flex-direction: row;
+    gap: 12px;
+    padding-top: 3dvh;
+    align-items: flex-end;
+  }
+  .heroBase p {
+    font-size: min(3vw, 5dvh);
+    text-align: right;
   }
 }
 @media (prefers-reduced-motion: reduce) {
