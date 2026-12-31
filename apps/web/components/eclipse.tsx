@@ -41,7 +41,8 @@ export function Eclipse() {
     const sun = ref.current!;
     const hero = sun.closest(".hero")!;
     const home = hero.closest(".home")!;
-    const how = document.getElementById("how")!;
+    const track = sun.closest(".eclipse-track")!;
+    const disc = sun.querySelector<HTMLElement>(".lunar-disc")!;
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const waves = hero.querySelectorAll<SVGAnimateElement>("animate");
     const animate = () =>
@@ -52,14 +53,56 @@ export function Eclipse() {
     motion.addEventListener("change", animate);
     sun.querySelectorAll("canvas").forEach((c, i) => paint(c, 145 + i * 390));
     let cover: HTMLDivElement | null = null;
-    let armed = window.scrollY < 10;
+    // Measure the unscaled anchor; the disc is the only element that grows.
+    // Using the track position makes reverse scroll follow exactly the same path.
+    let fullScale = 1;
+    let travel = 0;
+    let frame = 0;
+    function draw() {
+      frame = 0;
+      const progress =
+        travel > 0
+          ? Math.min(
+              1,
+              Math.max(0, -track.getBoundingClientRect().top / travel),
+            )
+          : 0;
+      const eased = progress * progress * (2 - progress);
+      disc.style.transform = `scale(${1 + eased * (fullScale - 1)})`;
+      // Finish the intro only once; resetting it on reverse scroll flashes the corona.
+      if (progress > 0) sun.classList.add("formed");
+      sun.classList.toggle("expanding", progress > 0);
+    }
+    function measure() {
+      const box = sun.getBoundingClientRect();
+      const bounds = hero.getBoundingClientRect();
+      const x = box.left + box.width / 2 - bounds.left;
+      const y = box.top + box.height / 2 - bounds.top;
+      fullScale =
+        (2 *
+          (Math.hypot(
+            Math.max(x, bounds.width - x),
+            Math.max(y, bounds.height - y),
+          ) +
+            8)) /
+        box.width;
+      travel = motion.matches ? 0 : track.clientHeight - hero.clientHeight;
+      draw();
+    }
+    function scroll() {
+      if (!frame) frame = requestAnimationFrame(draw);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(track);
+    observer.observe(sun);
+    measure();
     function clear() {
       cover?.remove();
       cover = null;
     }
     async function transition(dest: string) {
       if (cover) return;
-      const { left, top, width } = sun.getBoundingClientRect();
+      const { left, top, width } = disc.getBoundingClientRect();
       const x = left + width / 2,
         y = top + width / 2;
       const radius = Math.hypot(
@@ -91,18 +134,7 @@ export function Eclipse() {
         )
         .finished.catch(() => {});
       if (cover !== disk) return;
-      if (dest === "#how") {
-        armed = false;
-        how.scrollIntoView({ behavior: "instant" });
-        how.focus({ preventScroll: true });
-        await disk
-          .animate([{ opacity: 1 }, { opacity: 0 }], {
-            duration: 530,
-            fill: "forwards",
-          })
-          .finished.catch(() => {});
-        if (cover === disk) clear();
-      } else router.push(dest);
+      router.push(dest);
     }
     function click(event: Event) {
       if (
@@ -119,23 +151,16 @@ export function Eclipse() {
       const link =
         event.target instanceof Element ? event.target.closest("a") : null;
       const dest = link?.getAttribute("href");
-      if (dest !== "/chat" && dest !== "/chat?login=1" && dest !== "#how")
-        return;
+      if (dest !== "/chat" && dest !== "/chat?login=1") return;
       event.preventDefault();
       void transition(dest);
-    }
-    function scroll() {
-      if (cover || motion.matches) return;
-      if (window.scrollY <= 5) armed = true;
-      if (armed && window.scrollY > 48) {
-        armed = false;
-        if (window.scrollY < hero.clientHeight * 0.85) void transition("#how");
-      }
     }
     home.addEventListener("click", click);
     window.addEventListener("scroll", scroll, { passive: true });
     return () => {
       clear();
+      observer.disconnect();
+      cancelAnimationFrame(frame);
       home.removeEventListener("click", click);
       window.removeEventListener("scroll", scroll);
       motion.removeEventListener("change", animate);

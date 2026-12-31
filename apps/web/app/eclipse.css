@@ -1,3 +1,20 @@
+@media (prefers-reduced-motion: no-preference) {
+  .eclipse-track {
+    height: calc(max(100svh, 660px) + 65svh);
+  }
+  .eclipse-track .hero {
+    position: sticky;
+    top: min(0px, 100svh - 660px);
+  }
+  @media (max-width: 760px) {
+    .eclipse-track {
+      height: calc(max(100svh, 580px) + 65svh);
+    }
+    .eclipse-track .hero {
+      top: min(0px, 100svh - 580px);
+    }
+  }
+}
 .hero .landscape path {
   transform-origin: 50% 85%;
   animation: drift 19s ease-in-out infinite alternate;
@@ -29,7 +46,15 @@
   left: 85%;
   transform: translate(-50%, -50%);
   pointer-events: none;
-  z-index: -1;
+  z-index: 2;
+}
+.eclipse.formed .lunar-disc,
+.eclipse.formed circle,
+.eclipse.formed .corona {
+  animation: none;
+}
+.eclipse.expanding svg {
+  visibility: hidden;
 }
 .eclipse svg,
 .corona,

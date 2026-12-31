@@ -12,39 +12,41 @@ import "./eclipse.css";
 export default function Landing() {
   return (
     <main className="home">
-      <section className="hero" id="home">
-        <Landscape moving />
-        <Eclipse />
-        <header className="nav">
-          <Brand />
-          <nav>
-            <a href="#home">Home</a>
-            <a href="#how">How it works</a>
-            <a href="/chat?login=1">Sign in</a>
-          </nav>
-          <a className="pill" href="/chat">
-            Try Vistiqra <ArrowUpRight size={18} />
-          </a>
-        </header>
-        <h1>
-          Ask your<span>documents</span>
-        </h1>
-        <div className="heroBase">
-          <a href="#how" className="scroll">
-            <span>
-              <ArrowDown size={21} />
-            </span>
-            Explore how it works
-          </a>
-          <p>
-            Bring your files together.
-            <br />
-            Ask a question and follow the
-            <br />
-            answer back to the page.
-          </p>
-        </div>
-      </section>
+      <div className="eclipse-track" id="home">
+        <section className="hero">
+          <Landscape moving />
+          <Eclipse />
+          <header className="nav">
+            <Brand />
+            <nav>
+              <a href="#home">Home</a>
+              <a href="#how">How it works</a>
+              <a href="/chat?login=1">Sign in</a>
+            </nav>
+            <a className="pill" href="/chat">
+              Try Vistiqra <ArrowUpRight size={18} />
+            </a>
+          </header>
+          <h1>
+            Ask your<span>documents</span>
+          </h1>
+          <div className="heroBase">
+            <a href="#how" className="scroll">
+              <span>
+                <ArrowDown size={21} />
+              </span>
+              Explore how it works
+            </a>
+            <p>
+              Bring your files together.
+              <br />
+              Ask a question and follow the
+              <br />
+              answer back to the page.
+            </p>
+          </div>
+        </section>
+      </div>
       <section className="how" id="how" tabIndex={-1}>
         <div className="eyebrow">
           <Layers size={17} /> How it works
