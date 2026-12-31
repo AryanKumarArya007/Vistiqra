@@ -7,11 +7,14 @@ import {
   Layers,
 } from "lucide-react";
 import { Brand, Landscape } from "@/components/landscape";
+import { Eclipse } from "@/components/eclipse";
+import "./eclipse.css";
 export default function Landing() {
   return (
     <main className="home">
       <section className="hero" id="home">
-        <Landscape />
+        <Landscape moving />
+        <Eclipse />
         <header className="nav">
           <Brand />
           <nav>
@@ -42,7 +45,7 @@ export default function Landing() {
           </p>
         </div>
       </section>
-      <section className="how" id="how">
+      <section className="how" id="how" tabIndex={-1}>
         <div className="eyebrow">
           <Layers size={17} /> How it works
         </div>

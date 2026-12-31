@@ -49,7 +49,7 @@ const layers = [
     929, 958,
   ],
 ];
-export function Landscape() {
+export function Landscape({ moving = false }: { moving?: boolean }) {
   return (
     <div className="landscape" aria-hidden="true">
       <svg viewBox="0 0 1600 1000" preserveAspectRatio="none">
@@ -80,7 +80,28 @@ export function Landscape() {
             key={i}
             d={ridge(p, 123 + i * 425)}
             fill={"url(#hill" + i + ")"}
-          />
+          >
+            {moving && (
+              <animate
+                attributeName="d"
+                dur={`${18 + i * 2}s`}
+                begin="indefinite"
+                repeatCount="indefinite"
+                values={[0, 1, 2, 3, 4]
+                  .map((phase) =>
+                    ridge(
+                      p.map(
+                        (y, x) =>
+                          y +
+                          8 * Math.sin(x * 0.82 + (phase * Math.PI) / 2 + i),
+                      ),
+                      123 + i * 425,
+                    ),
+                  )
+                  .join(";")}
+              />
+            )}
+          </path>
         ))}
         <rect width="100%" height="100%" filter="url(#grain)" opacity=".042" />
       </svg>
