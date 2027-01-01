@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { recentIndicator, clearUnread } from "../lib/client.ts";
+import {
+  hasUnreadElsewhere,
+  recentIndicator,
+  clearUnread,
+} from "../lib/client.ts";
 
 const row = { id: "a", title: "Notes", processing: false };
 
@@ -28,4 +32,19 @@ test("an answer stays marked across reload until its own chat opens", () => {
   assert.equal(recentIndicator(seen[0], null), null);
   assert.equal(recentIndicator(seen[1], null), "ready");
   assert.deepEqual(clearUnread(recent, "a", "older"), recent);
+});
+
+test("collapsed sidebar marks unread answers outside the current chat", () => {
+  const rows = [
+    { ...row, unreadAnswer: "1" },
+    { ...row, id: "b", unreadAnswer: "2" },
+  ];
+  assert.equal(hasUnreadElsewhere(rows, row), true);
+  const remaining = clearUnread(rows, "b", "2");
+  assert.equal(hasUnreadElsewhere(remaining, row), false);
+  assert.equal(hasUnreadElsewhere(remaining, null), true);
+  assert.equal(
+    hasUnreadElsewhere(clearUnread(remaining, "a", "1"), null),
+    false,
+  );
 });

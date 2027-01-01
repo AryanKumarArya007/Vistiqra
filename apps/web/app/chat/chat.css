@@ -109,6 +109,16 @@ aside small {
   color: #ebc59f;
   overflow: visible;
 }
+.sidebar-toggle {
+  position: relative;
+}
+.sidebar-toggle .answer-dot {
+  position: absolute;
+  top: 4px;
+  right: 3px;
+  outline: 2px solid #171514;
+}
+.sidebar-toggle .answer-dot,
 .recent-indicator .answer-dot {
   width: 8px;
   height: 8px;

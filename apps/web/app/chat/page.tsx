@@ -28,6 +28,7 @@ import {
   applyStatus,
   clearUnread,
   recentIndicator,
+  hasUnreadElsewhere,
   type RecentChat,
   type Chat,
 } from "@/lib/client";
@@ -211,12 +212,13 @@ export default function Workspace() {
       }
     });
   }, []);
+  const unread = hasUnreadElsewhere(session.recent, chat);
   const backgroundWork = session.recent.some(
     (r) => r.processing && r.id !== chat?.id,
   );
   // One lightweight list request for all background chats, without transcripts.
   useEffect(() => {
-    if (!session.user || !side) return;
+    if (!session.user) return;
     let stopped = false,
       running = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -245,7 +247,7 @@ export default function Workspace() {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", sync);
     };
-  }, [session.user?.email, side, chat?.id, chat?.job?.id, backgroundWork]);
+  }, [session.user?.email, chat?.id, chat?.job?.id, backgroundWork]);
 
   // A hidden tab or a late response from an abandoned open must not count as read.
   useEffect(() => {
@@ -606,11 +608,19 @@ export default function Workspace() {
             {!side && (
               <>
                 <button
-                  title="Open sidebar"
-                  className="icon"
+                  title={
+                    unread ? "Open sidebar · Unread answer" : "Open sidebar"
+                  }
+                  aria-label={
+                    unread
+                      ? "Open sidebar, unread answer in another chat"
+                      : "Open sidebar"
+                  }
+                  className="icon sidebar-toggle"
                   onClick={() => toggle(true)}
                 >
                   <PanelLeft />
+                  {unread && <span className="answer-dot" aria-hidden="true" />}
                 </button>
                 <button
                   title="New chat"

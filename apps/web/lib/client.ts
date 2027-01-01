@@ -87,6 +87,10 @@ export function recentIndicator(row: RecentChat, active: Chat | null) {
   return row.unreadAnswer ? "ready" : null;
 }
 
+export function hasUnreadElsewhere(rows: RecentChat[], active: Chat | null) {
+  return rows.some((row) => row.id !== active?.id && !!row.unreadAnswer);
+}
+
 export function clearUnread(rows: RecentChat[], id: string, answer: string) {
   return rows.map((row) =>
     row.id === id && row.unreadAnswer === answer

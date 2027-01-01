@@ -49,12 +49,18 @@ export function ProcessingStatus({ stage }: { stage: string }) {
     : stage.startsWith("Reading file ")
       ? "Getting your files ready…"
       : null;
-  const label = delay || description || labels[stage] || stage;
+  const label = (answering && delay) || description || labels[stage] || stage;
   return (
     <div className="progress">
       <LoaderCircle className="animate-spin shrink-0" size={16} />
       <span role="status">
         {label}
+        {!answering && stage !== "Opening chat index" && (
+          <span className="block text-xs mt-1">
+            Preparing new files can take a little longer the first time.
+            Follow-up questions are usually much quicker.
+          </span>
+        )}
         {description && <span className="block text-xs mt-1">{stage}</span>}
       </span>
     </div>
