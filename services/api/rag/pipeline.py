@@ -15,6 +15,7 @@ from .tables import table_documents
 from .vectors import dense_index
 from .listed_table import listed_table
 from .csv_lookup import csv_answer
+from .csv_analysis import calculate
 from .sections import Sections
 from .catalog import catalog, match_tables, previous_table
 from .ranking import reranker
@@ -86,6 +87,9 @@ class KnowledgeBase:
         mode, selected, condition, alternatives = plan(
             llm, query, history, matches, previous
         )
+        if mode == "calculate":
+            result = calculate(selected, condition)
+            return {"text": result, "raw": result}
         if mode in ("all", "filter"):
             result = table_answer(llm, selected, query, condition)
             return {"text": result, "raw": result}

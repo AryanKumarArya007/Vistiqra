@@ -3,6 +3,7 @@
 import json
 from .listed_table import verified_table, UNVERIFIED
 from .neighbors import get_dedup_key
+from .csv_analysis import CSV_PLAN, describe_csv, is_csv
 
 
 PLAN = """Choose how to answer the latest question. Resolve references to the previous table
@@ -47,7 +48,7 @@ def plan(model, query, history, matches, previous=None):
             (i for i, (table, _) in enumerate(matches) if table is previous), None
         ),
         "tables": [
-            {"id": i, "description": t.description()}
+            {"id": i, "description": describe_csv(t) if is_csv(t) else t.description()}
             for i, (t, _) in enumerate(matches)
         ],
         "previous_questions": [
@@ -55,7 +56,8 @@ def plan(model, query, history, matches, previous=None):
         ],
         "question": query,
     }
-    result = _json(model, PLAN, data)
+    has_csv = any(is_csv(t) for t, _ in matches)
+    result = _json(model, PLAN + (CSV_PLAN if has_csv else ""), data)
     if not isinstance(result, dict):
         return None, None, None, None
     queries = result.get("queries")
@@ -68,6 +70,14 @@ def plan(model, query, history, matches, previous=None):
     index = result.get("table")
     mode = result.get("mode")
     condition = result.get("condition")
+    if mode == "calculate" and has_csv:
+        if (
+            type(index) is int
+            and 0 <= index < len(matches)
+            and is_csv(matches[index][0])
+        ):
+            return mode, matches[index][0], result.get("calculation"), queries
+        return mode, None, None, queries
     if (
         type(index) is not int
         or not 0 <= index < len(matches)

@@ -77,4 +77,13 @@ def match_tables(query, tables, model, previous=None):
         return []
     scores = model.predict([(query, t.description()) for t in tables])
     ranked = sorted(zip(tables, scores), key=lambda pair: pair[1], reverse=True)
-    return ranked[:4] + [pair for pair in ranked[4:] if pair[0] is previous]
+    # A wide CSV's relevant columns can be beyond the reranker's text window.
+    csvs = [t for t in tables if str(file_key(t.first)[0]).lower().endswith(".csv")]
+    keep = {
+        id(t)
+        for t in csvs
+        if len(csvs) == 1 or file_key(t.first)[0].casefold() in query.casefold()
+    }
+    return ranked[:4] + [
+        pair for pair in ranked[4:] if pair[0] is previous or id(pair[0]) in keep
+    ]
