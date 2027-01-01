@@ -1,4 +1,4 @@
-import { chats, purge } from "@/lib/chats";
+import { chats, purge, finishRemoval } from "@/lib/chats";
 export const maxDuration = 300;
 export async function GET(req: Request) {
   if (
@@ -19,5 +19,21 @@ export async function GET(req: Request) {
       removed++;
     } catch {}
   }
-  return Response.json({ removed, pending: rows.length - removed });
+  const retries = await chats()
+    .find({ pendingRemoval: { $exists: true }, removing: { $ne: true } })
+    .limit(100)
+    .toArray();
+  let failedFiles = 0;
+  for (const chat of retries) {
+    try {
+      await finishRemoval(chat);
+    } catch {
+      failedFiles++;
+    }
+  }
+  return Response.json({
+    removed,
+    pending: rows.length - removed,
+    failedFiles,
+  });
 }

@@ -1,4 +1,5 @@
 import { ObjectId, MongoServerError } from "mongodb";
+import { createHash } from "node:crypto";
 import { connect } from "./auth";
 import { ticket } from "./tickets";
 const number = (name: string, n: number) => Number(process.env[name]) || n;
@@ -29,6 +30,8 @@ export type Chat = {
   files: Attachment[];
   messages: Message[];
   historyStart?: number;
+  revision?: number;
+  pendingRemoval?: string;
   indexed: boolean;
   removing?: boolean;
 };
@@ -123,13 +126,18 @@ export async function quota(key: string, limit: number, guest = false) {
   };
 }
 export async function python(op: string, id: string, body: object = {}) {
+  const payload = JSON.stringify(body);
+  const claims =
+    op === "detach"
+      ? { bodyHash: createHash("sha256").update(payload).digest("hex") }
+      : {};
   const response = await fetch(api() + "/" + op, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: "Bearer " + ticket(op, id),
+      Authorization: "Bearer " + ticket(op, id, claims),
     },
-    body: JSON.stringify(body),
+    body: payload,
     signal: AbortSignal.timeout(265000),
   });
   const data = await response.json().catch(() => null);
@@ -143,4 +151,22 @@ export async function python(op: string, id: string, body: object = {}) {
 export async function purge(id: ObjectId) {
   await python("remove", String(id));
   await chats().deleteOne({ _id: id, removing: true });
+}
+
+export async function finishRemoval(chat: Chat & { _id: ObjectId }) {
+  if (!chat.pendingRemoval) return;
+  const result = await python("detach", String(chat._id), {
+    digest: chat.pendingRemoval,
+    revision: chat.revision,
+    files: chat.files,
+  });
+  if (!result.removed) throw new Problem("Retry file removal.", 503);
+  await chats().updateOne(
+    {
+      _id: chat._id,
+      revision: chat.revision,
+      pendingRemoval: chat.pendingRemoval,
+    },
+    { $unset: { pendingRemoval: 1 } },
+  );
 }

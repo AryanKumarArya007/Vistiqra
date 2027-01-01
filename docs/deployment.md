@@ -47,6 +47,8 @@ Set the variables from apps/web/.env.example on Vercel. Keep all secrets server-
 - Choose Save chat and sign in in the same browser. Reopen from Recents after a Space restart. Verify Google, email verification, password reset and sign-out separately.
 - Check the fourth file, size and page limits. Confirm a full account prompts for deletion instead of silently replacing a chat.
 - Leave a guest chat idle for an hour. Access must expire. Check that the scheduled cleanup removes its files, extracted text and MongoDB record. Manual deletion should remove the same data.
+- Deploy the Python service with `/detach` before updating the web app. Upload two test files to one chat and a copy of the first file to a second chat. Remove the first file from the first chat. Verify the original and mixed snapshots disappear from that chat’s storage, the remaining file answers questions and the second chat still opens. Removing an attachment keeps historical messages visible and starts a fresh model context.
+- A storage failure leaves a pending removal in MongoDB. Reopening the chat or retrying removal resumes cleanup. The scheduled job also retries up to 100 pending file removals per run. Check `failedFiles` in its response. Chats detached before this feature have no pending removal record.
 
 The Vercel job targets 03:00 UTC daily. [Hobby schedules run once per day](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing). Access ends at expiry, but physical deletion waits for a successful cleanup. The job processes at most 100 chats per run. Inspect pending counts and retry with an authenticated GET to /api/cleanup when needed. Locally there is no scheduler. Use the same endpoint with an Authorization header containing Bearer followed by the CRON_SECRET.
 

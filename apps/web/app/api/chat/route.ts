@@ -10,6 +10,7 @@ import {
   indexes,
   chats,
   publicChat,
+  finishRemoval,
   Problem,
   purge,
   python,
@@ -109,15 +110,26 @@ export async function POST(request: Request) {
     };
     const chat = await collection.findOne(access);
     if (!chat) throw new Problem("Chat unavailable or expired.", 404);
+    if (chat.pendingRemoval && op !== "delete") {
+      await finishRemoval(chat);
+      if (op === "detach" && digest === chat.pendingRemoval)
+        return json(publicChat(chat));
+    }
     const temporary = chat.owner === guest;
     const activity = { updated: now, ...(temporary ? { expires } : {}) };
     const update = async (fields: Partial<Chat>) => {
       const result = await collection.findOneAndUpdate(
-        { ...access, owner: chat.owner, updated: chat.updated },
+        {
+          ...access,
+          owner: chat.owner,
+          updated: chat.updated,
+          revision: chat.revision ?? { $exists: false },
+        },
         { $set: { ...activity, ...fields } },
         { returnDocument: "after" },
       );
       if (!result) throw new Problem("Chat changed. Reload to continue.", 409);
+      await finishRemoval(result);
       return json(publicChat(result));
     };
     switch (op) {
@@ -152,14 +164,19 @@ export async function POST(request: Request) {
         const changes = withoutFile(chat, name, digest);
         if (!changes)
           throw new Problem("File no longer attached. Reload this chat.", 409);
-        return update(changes);
+        return update({
+          ...changes,
+          revision: (chat.revision ?? 0) + 1,
+          pendingRemoval: digest,
+        });
       }
       case "upload":
       case "attach": {
-        const file =
-          op === "attach"
-            ? (verify(String(receipt), "receipt", id)?.file as Attachment)
-            : undefined;
+        const claim =
+          op === "attach" ? verify(String(receipt), "receipt", id) : undefined;
+        const file = claim?.file as Attachment | undefined;
+        if (file && (claim.revision ?? 0) !== (chat.revision ?? 0))
+          throw new Problem("Files changed. Upload again.", 409);
         const filename = file?.name ?? name,
           hash = file?.digest ?? digest;
         if (op === "attach" && !file) throw new Problem("Upload expired.");
@@ -192,12 +209,14 @@ export async function POST(request: Request) {
             name: filename,
             digest: hash,
             bytes: size,
+            revision: chat.revision ?? 0,
           }),
         });
       }
       case "prepare": {
         if (!chat.files.length) throw new Problem("Attach a document first.");
         const result = await python("ask", id, {
+          revision: chat.revision ?? 0,
           files: chat.files,
           indexed: chat.indexed,
           prepare_only: true,
@@ -228,6 +247,7 @@ export async function POST(request: Request) {
           globalRefund = await quota("questions", limits.daily);
           const history = questionHistory(chat);
           const result = await python("ask", id, {
+            revision: chat.revision ?? 0,
             query,
             history,
             files: chat.files,
