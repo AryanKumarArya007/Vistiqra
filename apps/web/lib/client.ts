@@ -4,6 +4,7 @@ export type Chat = {
   title: string;
   expires?: string;
   guest: boolean;
+  cleanupPending?: boolean;
   files: {
     name: string;
     size: number;

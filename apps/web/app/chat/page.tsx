@@ -116,7 +116,10 @@ export default function Workspace() {
     })();
     return task.done;
   }
+  // Never restore a deleted conversation from a late open or upload response.
+  const deleting = useRef(new Set<string>());
   function select(c: Chat | null) {
+    if (c && deleting.current.has(c.id)) return;
     setPreview((prev) =>
       c?.id === chat?.id && c?.files.some((f) => f.digest === prev?.digest)
         ? prev
@@ -128,31 +131,40 @@ export default function Workspace() {
     if (c) sessionStorage.setItem("current", c.id);
     else sessionStorage.removeItem("current");
   }
+  // Only the latest foreground request may update the active conversation.
+  const operation = useRef(0);
+  const sessionRequest = useRef(0);
   async function refresh() {
+    const request = ++sessionRequest.current;
     const s = await action("init");
-    setSession(s);
+    if (request === sessionRequest.current) setSession(s);
     return s;
   }
-  async function run(task: () => Promise<void>) {
+  async function run(task: (current: () => boolean) => Promise<void>) {
+    const key = ++operation.current;
+    const current = () => key === operation.current;
     report("");
     try {
-      await task();
+      await task(current);
     } catch (e) {
-      report(e instanceof Error ? e.message : "Try again.");
+      if (current()) report(e instanceof Error ? e.message : "Try again.");
     } finally {
-      status("");
-      asking("");
+      if (current()) {
+        status("");
+        asking("");
+      }
     }
   }
   useEffect(() => {
     if (once.current) return;
     once.current = true;
     if (innerWidth < 780) toggle(false);
-    run(async () => {
+    run(async (current) => {
       const params = new URLSearchParams(location.search);
       let s: Session;
       try {
         s = await refresh();
+        if (!current()) return;
       } catch (failure) {
         const message =
           failure instanceof Error ? failure.message : "Connection failed.";
@@ -175,14 +187,15 @@ export default function Workspace() {
         report("Sign-in link expired or invalid. Please try again.");
       if (id) {
         try {
-          select(
-            await action(s.user && params.has("save") ? "save" : "open", {
-              id,
-            }),
+          const initial = await action(
+            s.user && params.has("save") ? "save" : "open",
+            { id },
           );
-          await refresh();
+          if (!current()) return;
+          select(initial);
+          if (params.has("save")) await refresh();
         } catch (e) {
-          sessionStorage.removeItem("current");
+          if (current()) sessionStorage.removeItem("current");
           throw e;
         }
       }
@@ -195,6 +208,10 @@ export default function Workspace() {
     if (!chat?.expires) return;
     const handle = setTimeout(
       () => {
+        if (sessionStorage.getItem("current") !== chat.id) return;
+        ++operation.current;
+        status("");
+        asking("");
         select(null);
         report("Temporary chat expired after one hour without activity.");
       },
@@ -208,52 +225,62 @@ export default function Workspace() {
     show(true);
   }
   function open(id?: string) {
-    if (busy) return;
+    if (id && deleting.current.has(id)) return;
     if (innerWidth < 780) toggle(false);
+    cancelPreparation();
+    setPreview(null);
     write("");
-    report("");
-    if (!id) {
-      select(null);
-      return;
-    }
-    status("Opening chat…");
-    run(async () => select(await action("open", { id })));
+    asking("");
+    status(id ? "Opening chat…" : "");
+    run(async (current) => {
+      const next = id ? await action("open", { id }) : null;
+      if (current()) select(next);
+    });
   }
   async function upload(list: FileList | null) {
     if (busy || !list?.length) return;
     const incoming = Array.from(list);
     if (input.current) input.current.value = "";
     status("Making room for your files…");
-    await run(async () => {
+    await run(async (current) => {
       let c = chat || (await action("new"));
-      select(c);
+      if (current()) select(c);
       const errors = [];
       for (const f of incoming) {
-        status("Uploading " + f.name + "…");
+        if (current()) status("Uploading " + f.name + "…");
         try {
           c = await attach(f, c.id);
-          select(c);
+          if (current()) select(c);
         } catch (e) {
           errors.push(f.name + " — " + (e as Error).message);
         }
       }
-      report(errors.join(" • "));
-      if (c.files.length > files.length) void prepare(c);
+      if (current()) report(errors.join(" • "));
+      if (current() && c.files.length > files.length) void prepare(c);
       await refresh();
     });
   }
   function detach(file: Chat["files"][number]) {
     if (!chat || busy) return;
+    cancelPreparation();
     status("Removing file…");
-    run(async () => {
+    run(async (current) => {
       const updated: Chat = await action("detach", {
         id: chat.id,
         name: file.name,
         digest: file.digest,
       });
+      if (!current()) {
+        await refresh();
+        return;
+      }
       select(updated);
       setReadyKey("");
-      if (updated.files.length) void prepare(updated);
+      if (updated.cleanupPending)
+        report(
+          "File removed from chat. Storage cleanup will retry when the document service is available.",
+        );
+      else if (updated.files.length) void prepare(updated);
       await refresh();
     });
   }
@@ -267,23 +294,61 @@ export default function Workspace() {
     asking(text);
     write("");
     status("Preparing documents and searching…");
-    run(async () => {
+    run(async (current) => {
       try {
-        while (await prepare(chat)) {
+        while (current() && (await prepare(chat))) {
+          if (!current()) return;
           status("Answering");
           const result = await action("ask", { query: text, id: chat.id });
+          if (!current()) return;
           if (!result.pending) {
             select(result);
             await refresh();
             return;
           }
         }
-        write(text);
+        if (current()) write(text);
       } catch (e) {
-        write(text);
+        if (current()) write(text);
         throw e;
       }
     });
+  }
+  async function deleteChat(id: string, title: string) {
+    if (deleting.current.has(id)) return;
+    if (
+      !confirm(
+        `Delete “${title}” and all its messages and files? This cannot be undone.`,
+      )
+    )
+      return;
+    deleting.current.add(id);
+    if (id === chat?.id) {
+      ++operation.current;
+      cancelPreparation();
+      asking("");
+      status("Deleting chat…");
+    }
+    const request = operation.current;
+    try {
+      const result = await action("delete", { id });
+      if (sessionStorage.getItem("current") === id) {
+        select(null);
+        write("");
+      }
+      ++sessionRequest.current;
+      setSession((s) => ({
+        ...s,
+        recent: s.recent.filter((r) => r.id !== id),
+      }));
+      if (result.cleanupPending)
+        report("Chat removed. Document cleanup is pending.");
+    } catch (e) {
+      deleting.current.delete(id);
+      report(e instanceof Error ? e.message : "Could not delete chat.");
+    } finally {
+      if (id === chat?.id && request === operation.current) status("");
+    }
   }
   function edit(op: string) {
     if (!chat || busy) return;
@@ -293,12 +358,10 @@ export default function Workspace() {
     }
     const name = op === "rename" ? prompt("Chat title", chat.title) : undefined;
     if (op === "rename" && !name?.trim()) return;
-    if (op === "delete" && !confirm("Delete this chat and its documents?"))
-      return;
     status("Updating…");
-    run(async () => {
+    run(async (current) => {
       const result = await action(op, { id: chat.id, name });
-      select(op === "delete" ? null : result);
+      if (current()) select(result);
       await refresh();
     });
   }
@@ -346,14 +409,23 @@ export default function Workspace() {
             <small>Recent chats</small>
             <div className="recents">
               {session.recent.map((r) => (
-                <button
-                  key={r.id}
-                  className={r.id === chat?.id ? "active" : ""}
-                  onClick={() => open(r.id)}
-                >
-                  <MessageSquare />
-                  <span>{r.title}</span>
-                </button>
+                <div className="recent-chat" key={r.id}>
+                  <button
+                    className={r.id === chat?.id ? "active" : ""}
+                    onClick={() => open(r.id)}
+                  >
+                    <MessageSquare />
+                    <span>{r.title}</span>
+                  </button>
+                  <button
+                    className="icon delete-chat"
+                    title="Delete chat"
+                    aria-label={`Delete chat ${r.title}`}
+                    onClick={() => deleteChat(r.id, r.title)}
+                  >
+                    <Trash2 />
+                  </button>
+                </div>
               ))}
               {!session.recent.length && (
                 <p>
@@ -406,7 +478,8 @@ export default function Workspace() {
                 <button
                   title="Delete chat"
                   className="icon"
-                  onClick={() => edit("delete")}
+                  aria-label="Delete current chat"
+                  onClick={() => deleteChat(chat.id, chat.title)}
                 >
                   <Trash2 />
                 </button>

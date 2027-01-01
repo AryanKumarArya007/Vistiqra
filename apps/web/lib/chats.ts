@@ -146,13 +146,16 @@ export async function python(op: string, id: string, body: object = {}) {
   const data = await response.json().catch(() => null);
   if (!response.ok || !data)
     throw new Problem(
-      data?.detail || "The document service is starting. Retry in a moment.",
+      data?.detail === "Not Found"
+        ? "Restart the Python backend to load the latest document service."
+        : data?.detail || "The document service is starting. Retry in a moment.",
       503,
     );
   return data;
 }
 export async function purge(id: ObjectId) {
-  await python("remove", String(id));
+  const result = await python("remove", String(id));
+  if (!result.removed) throw new Problem("Retry chat cleanup.", 503);
   await chats().deleteOne({ _id: id, removing: true });
 }
 

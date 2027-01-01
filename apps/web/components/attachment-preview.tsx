@@ -290,6 +290,7 @@ function PageContent({
   focus?: Focus;
 }) {
   const [data, setData] = useState<Content>();
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     let image: string | undefined;
@@ -326,7 +327,7 @@ function PageContent({
       controller.abort();
       if (image) URL.revokeObjectURL(image);
     };
-  }, [id, file.digest, page, file.publicUrl]);
+  }, [id, file.digest, page, file.publicUrl, retry]);
   if (!data)
     return (
       <div className="note" role="status">
@@ -336,7 +337,16 @@ function PageContent({
   if (data.error)
     return (
       <div className="error" role="alert">
-        {data.error}
+        {data.error}{" "}
+        <button
+          className="save"
+          onClick={() => {
+            setData(undefined);
+            setRetry((n) => n + 1);
+          }}
+        >
+          Retry preview
+        </button>
       </div>
     );
   if (data.rows)

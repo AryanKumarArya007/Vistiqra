@@ -111,7 +111,8 @@ export async function POST(request: Request) {
     };
     const chat = await collection.findOne(access);
     if (!chat) throw new Problem("Chat unavailable or expired.", 404);
-    if (chat.pendingRemoval && op !== "delete") {
+    // Reading a chat or a retained attachment never depends on the cleanup worker.
+    if (chat.pendingRemoval && !["delete", "open", "preview"].includes(op)) {
       await finishRemoval(chat);
       if (op === "detach" && digest === chat.pendingRemoval)
         return json(publicChat(chat));
@@ -130,7 +131,14 @@ export async function POST(request: Request) {
         { returnDocument: "after" },
       );
       if (!result) throw new Problem("Chat changed. Reload to continue.", 409);
-      await finishRemoval(result);
+      if (op === "detach") {
+        try {
+          await finishRemoval(result);
+        } catch {
+          // Mongo has committed the change. The cleanup job retries this revision.
+          return json({ ...publicChat(result), cleanupPending: true });
+        }
+      }
       return json(publicChat(result));
     };
     switch (op) {
@@ -157,11 +165,17 @@ export async function POST(request: Request) {
           signal: request.signal,
           headers: { Authorization: "Bearer " + token },
         });
-        if (!response.ok)
+        if (!response.ok) {
+          const detail = (await response.json().catch(() => null))?.detail;
           throw new Problem(
-            "Preview unavailable. Check the file and document service.",
+            detail === "Not Found"
+              ? "The document service needs an update. Restart the Python backend to preview files."
+              : response.status === 404
+                ? "This attachment or page is no longer available in storage."
+                : "Unable to display this file. Try downloading the original.",
             response.status,
           );
+        }
         return new Response(response.body, {
           headers: {
             "Content-Type":
@@ -182,7 +196,14 @@ export async function POST(request: Request) {
           { ...access, owner: chat.owner },
           { $set: { removing: true }, $unset: { slot: 1 } },
         );
-        if (removed.modifiedCount) await purge(_id);
+        if (!removed.modifiedCount)
+          throw new Problem("Chat changed. Reload to continue.", 409);
+        try {
+          await purge(_id);
+        } catch {
+          // The chat is already hidden and marked for the scheduled purge.
+          return json({ ok: true, cleanupPending: true });
+        }
         return json({ ok: true });
       }
       case "save": {

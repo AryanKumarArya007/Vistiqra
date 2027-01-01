@@ -95,8 +95,19 @@ aside small {
   color: #a39c95;
   margin: 8px 12px;
 }
-.recents button,
+.recent-chat {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.recent-chat .delete-chat:hover,
+.recent-chat .delete-chat:focus-visible {
+  color: #ffb398;
+  background: #ff87651a;
+}
+.recent-chat button:not(.icon),
 .profile {
+  min-width: 0;
   width: 100%;
 }
 .recents span,
