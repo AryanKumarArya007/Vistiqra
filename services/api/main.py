@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from storage import ROOT, put, restore, erase
 from uploads import pages
 from worker import Worker, WorkerFailure
+from attachment_storage import detach, generation, version
 
 worker = Worker()
 lock = threading.Lock()
@@ -86,7 +87,11 @@ def save(data, body):
         raise HTTPException(400, "Unreadable or damaged file.")
     chat = data["chat"]
     with lock:
-        if (ROOT / (chat + ".deleted")).exists() or data["exp"] < time.time():
+        if (
+            (ROOT / (chat + ".deleted")).exists()
+            or data["exp"] < time.time()
+            or data.get("revision", 0) < generation(ROOT / chat)
+        ):
             raise HTTPException(410, "Upload expired.")
         path = ROOT / chat / "uploads" / digest
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -95,7 +100,13 @@ def save(data, body):
     file = dict(name=name, size=len(body), pages=count, digest=digest)
     return {
         "receipt": jwt.encode(
-            dict(op="receipt", chat=chat, file=file, exp=int(time.time()) + 300),
+            dict(
+                op="receipt",
+                chat=chat,
+                file=file,
+                revision=data.get("revision", 0),
+                exp=int(time.time()) + 300,
+            ),
             secret(),
             algorithm="HS256",
         )
@@ -158,8 +169,11 @@ def process_question(body, chat):
         if chat is None:
             return demo_question(body)
         root = ROOT / chat
-        version = hashlib.sha256(str(body["files"]).encode()).hexdigest()[:20]
-        folder = root / version
+        if (ROOT / (chat + ".deleted")).exists() or body.get(
+            "revision", 0
+        ) < generation(root):
+            raise HTTPException(409, "Documents changed. Reload this chat.")
+        folder = root / version(body["files"])
         dest = folder / "mydir"
         dest.mkdir(parents=True, exist_ok=True)
         for file in body["files"]:
@@ -174,7 +188,7 @@ def process_question(body, chat):
             if not (dest / file["name"]).exists():
                 shutil.copyfile(original, dest / file["name"])
         snapshot = folder / "chunks.json"
-        if not snapshot.exists() and body.get("indexed"):
+        if not snapshot.exists() and (body.get("indexed") or body.get("revision")):
             restore(snapshot, optional=True)
         if not worker.start(folder):
             # A different chat may still be using the single worker.
@@ -250,6 +264,26 @@ def process_question(body, chat):
         )
     finally:
         lock.release()
+
+
+@app.post("/detach")
+async def remove_attachment(request: Request):
+    data = claims(request, "detach")
+    if hashlib.sha256(await request.body()).hexdigest() != data.get("bodyHash"):
+        raise HTTPException(401, "Invalid removal request.")
+    return await run_in_threadpool(remove_signed, data["chat"], await request.json())
+
+
+def remove_signed(chat, data):
+    with lock:
+        try:
+            detach(chat, data["digest"], data["files"], data["revision"], worker)
+        except Exception as exc:
+            print("File removal failed:", type(exc).__name__, flush=True)
+            raise HTTPException(
+                503, "File removal incomplete. Retry to finish cleanup."
+            )
+    return {"removed": True}
 
 
 @app.post("/remove")

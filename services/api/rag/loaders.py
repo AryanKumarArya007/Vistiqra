@@ -116,7 +116,16 @@ def load_file(file_path):
 
     table_docs_before = len(table_documents)
 
-    docs = _load_file_uncached(file_path)
+    # A worker loads one file at a time, with parallel vision threads.
+    from . import vision
+
+    previous = vision.PAGE_CACHE_DIR
+    try:
+        vision.PAGE_CACHE_DIR = os.path.join(previous, file_hash)
+        os.makedirs(vision.PAGE_CACHE_DIR, exist_ok=True)
+        docs = _load_file_uncached(file_path)
+    finally:
+        vision.PAGE_CACHE_DIR = previous
 
     # Stamp the file hash onto every doc/table-row this file produced,
     # so downstream chunking and Chroma can tell which file a chunk
