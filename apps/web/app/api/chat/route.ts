@@ -4,7 +4,7 @@ import { ObjectId } from "mongodb";
 import { createHash, randomBytes } from "node:crypto";
 import { configured, connect, emailReady, google } from "@/lib/auth";
 import { ticket, verify } from "@/lib/tickets";
-import { questionHistory, withoutFile } from "@/lib/chat-files";
+import { withoutFile } from "@/lib/chat-files";
 import {
   api,
   limits,
@@ -18,6 +18,7 @@ import {
   quota,
   saveSlot,
   type Chat,
+  type Job,
   type Attachment,
 } from "@/lib/chats";
 
@@ -37,6 +38,7 @@ export async function POST(request: Request) {
       id,
       name,
       query,
+      jobId,
       digest,
       digests,
       receipt,
@@ -144,25 +146,68 @@ export async function POST(request: Request) {
     const chat = await collection.findOne(access);
     if (!chat) throw new Problem("Chat unavailable or expired.", 404);
     // Reading a chat or a retained attachment never depends on the cleanup worker.
-    if (chat.pendingRemoval && !["delete", "open", "preview"].includes(op)) {
+    if (chat.job?.query && ["upload", "attach", "detach", "ask"].includes(op))
+      throw new Problem("A question is already queued in this chat.", 409);
+    if (
+      chat.pendingRemoval &&
+      !["delete", "open", "preview", "status"].includes(op)
+    ) {
       await finishRemoval(chat);
       if (op === "detach" && digest === chat.pendingRemoval)
         return json(publicChat(chat));
     }
     const temporary = chat.owner === guest;
     const activity = { updated: now, ...(temporary ? { expires } : {}) };
+    function schedule(text?: string): Job {
+      return {
+        id: randomBytes(16).toString("hex"),
+        created: chat?.job?.created ?? now,
+        started: !!chat?.job?.started,
+        until: new Date(+now + (text ? 0 : 2000)),
+        progress: chat?.job && text ? chat.job.progress : "Reading documents",
+        ...(text ? { query: text } : {}),
+      };
+    }
+    function notifyWorker() {
+      after(async () => {
+        try {
+          await python("wake", String(_id));
+        } catch {
+          /* The dispatcher also checks MongoDB on startup and idle timeout. */
+        }
+      });
+    }
     const update = async (fields: Partial<Chat>) => {
+      const changesWork = [
+        "attach",
+        "detach",
+        "ask",
+        "cancel",
+        "retry",
+      ].includes(op);
+      const unset = changesWork
+        ? { failure: 1 as const, ...(!fields.job ? { job: 1 as const } : {}) }
+        : {};
       const result = await collection.findOneAndUpdate(
         {
           ...access,
           owner: chat.owner,
+          ...(op === "cancel"
+            ? { "job.id": jobId, "job.progress": { $ne: "Answering" } }
+            : changesWork
+              ? { "job.query": { $exists: false } }
+              : {}),
           updated: chat.updated,
           revision: chat.revision ?? { $exists: false },
         },
-        { $set: { ...activity, ...fields } },
+        {
+          $set: { ...activity, ...fields },
+          ...(changesWork ? { $unset: unset } : {}),
+        },
         { returnDocument: "after" },
       );
       if (!result) throw new Problem("Chat changed. Reload to continue.", 409);
+      if (fields.job) notifyWorker();
       if (op === "detach") {
         try {
           await finishRemoval(result);
@@ -221,8 +266,32 @@ export async function POST(request: Request) {
           },
         });
       }
+      case "status":
+        return json(publicChat(chat));
       case "open":
-        return temporary ? update({}) : json(publicChat(chat));
+        if (chat.job) notifyWorker();
+        if (!temporary) return json(publicChat(chat));
+        // Opening a guest chat during a refresh must not invalidate a
+        // simultaneous submission's optimistic concurrency check.
+        const opened = await collection.findOneAndUpdate(
+          { ...access, owner: guest },
+          { $max: { expires } },
+          { returnDocument: "after" },
+        );
+        if (!opened) throw new Problem("Chat unavailable or expired.", 404);
+        return json(publicChat(opened));
+      case "cancel":
+        if (
+          typeof jobId !== "string" ||
+          !chat.job?.query ||
+          chat.job.id !== jobId
+        )
+          throw new Problem("The question is no longer queued.", 409);
+        return update(chat.indexed ? {} : { job: schedule() });
+      case "retry":
+        if (!chat.files.length || !chat.failure)
+          throw new Problem("No failed task to retry.");
+        return update({ job: schedule(chat.failure.query) });
       case "delete": {
         const removed = await collection.updateOne(
           { ...access, owner: chat.owner },
@@ -235,7 +304,13 @@ export async function POST(request: Request) {
               title: "",
               indexed: false,
             },
-            $unset: { slot: 1, pendingRemoval: 1, historyStart: 1 },
+            $unset: {
+              slot: 1,
+              pendingRemoval: 1,
+              historyStart: 1,
+              job: 1,
+              failure: 1,
+            },
           },
         );
         if (!removed.modifiedCount)
@@ -271,6 +346,7 @@ export async function POST(request: Request) {
           throw new Problem("File no longer attached. Reload this chat.", 409);
         return update({
           ...changes,
+          ...(changes.files.length ? { job: schedule() } : {}),
           revision: (chat.revision ?? 0) + 1,
           pendingRemoval: digest,
         });
@@ -301,6 +377,7 @@ export async function POST(request: Request) {
           throw new Problem("File or filename already in this chat.");
         if (file)
           return update({
+            job: schedule(),
             files: [
               ...chat.files,
               { ...file, fromMessage: chat.messages.length },
@@ -321,22 +398,6 @@ export async function POST(request: Request) {
           }),
         });
       }
-      case "prepare": {
-        if (!chat.files.length) throw new Problem("Attach a document first.");
-        const result = await python("ask", id, {
-          revision: chat.revision ?? 0,
-          files: chat.files,
-          indexed: chat.indexed,
-          prepare_only: true,
-        });
-        if (result.ready && !chat.indexed) {
-          await collection.updateOne(
-            { ...access, owner: chat.owner, files: chat.files },
-            { $set: { indexed: true } },
-          );
-        }
-        return json(result, { status: result.pending ? 202 : 200 });
-      }
       case "ask": {
         if (
           digests !== undefined &&
@@ -355,47 +416,7 @@ export async function POST(request: Request) {
           !chat.files.length
         )
           throw new Problem("Attach a document and enter a question.");
-        const refund = await quota(
-          chat.owner,
-          temporary ? limits.guest : limits.user,
-          temporary,
-        );
-        let globalRefund;
-        try {
-          globalRefund = await quota("questions", limits.daily);
-          const history = questionHistory(chat);
-          const result = await python("ask", id, {
-            revision: chat.revision ?? 0,
-            query,
-            history,
-            files: chat.files,
-            indexed: chat.indexed,
-          });
-          if (result.pending) {
-            await Promise.all([refund(), globalRefund()]);
-            return json(
-              { pending: true, progress: result.progress },
-              { status: 202 },
-            );
-          }
-          return await update({
-            indexed: true,
-            messages: [
-              ...chat.messages,
-              { role: "user", text: query },
-              {
-                role: "assistant",
-                text: result.text,
-                raw: result.raw,
-                evidence: result.evidence ?? [],
-              },
-            ],
-          });
-        } catch (e) {
-          await refund();
-          await globalRefund?.();
-          throw e;
-        }
+        return update({ job: schedule(query.trim()) });
       }
     }
     throw new Problem("Invalid action.");

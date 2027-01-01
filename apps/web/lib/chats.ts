@@ -24,7 +24,18 @@ export type Message = {
   raw?: string;
   evidence?: Evidence[];
 };
+export type Job = {
+  id: string;
+  created: Date;
+  progress: string;
+  query?: string;
+  started?: boolean;
+  lease?: string;
+  until?: Date;
+};
 export type Chat = {
+  job?: Job;
+  failure?: { message: string; query?: string };
   owner: string;
   title: string;
   slot?: number;
@@ -64,6 +75,13 @@ export function publicChat(chat: Chat & { _id: ObjectId }) {
     guest: !!chat.expires,
     expires: chat.expires,
     files: chat.files,
+    indexed: chat.indexed,
+    job: chat.job && {
+      id: chat.job.id,
+      progress: chat.job.progress,
+      query: chat.job.query,
+    },
+    failure: chat.failure,
     messages: chat.messages.map(displayMessage),
   };
 }
@@ -75,6 +93,7 @@ export async function indexes() {
       { unique: true, partialFilterExpression: { slot: { $exists: true } } },
     ),
     chats().createIndex({ expires: 1 }),
+    chats().createIndex({ "job.created": 1 }, { sparse: true }),
     connect()
       .db.collection("usage")
       .createIndex({ until: 1 }, { expireAfterSeconds: 0 }),

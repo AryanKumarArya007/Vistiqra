@@ -1,6 +1,9 @@
 """Single-instance API. Next.js signs chat-specific requests after checking ownership."""
 
 import os
+import asyncio
+from contextlib import suppress
+from jobs import drive_jobs
 import re
 import time
 import hashlib
@@ -33,9 +36,19 @@ async def lifespan(app):
     ):
         # Start the existing model process without blocking HTTP readiness.
         demo_question({"prepare_only": True})
+    app.state.wake = asyncio.Event()
+    runner = (
+        asyncio.create_task(drive_jobs(app.state.wake))
+        if os.getenv("SERVICE_SECRET")
+        else None
+    )
     try:
         yield
     finally:
+        if runner:
+            runner.cancel()
+            with suppress(asyncio.CancelledError):
+                await runner
         worker.stop()
 
 
@@ -68,6 +81,13 @@ def claims(request, operation):
         return data
     except jwt.InvalidTokenError:
         raise HTTPException(401, "Permission expired. Try again.")
+
+
+@app.post("/wake")
+async def wake(request: Request):
+    claims(request, "wake")
+    request.app.state.wake.set()
+    return {"ok": True}
 
 
 @app.get("/health")
@@ -242,6 +262,9 @@ def process_question(body, chat):
         if not body.get("indexed"):
             put(snapshot)
         if body.get("prepare_only"):
+            if body.get("release_when_ready"):
+                # No immediately following answer needs this worker reserved.
+                worker.last_progress = 0
             return {"ready": True}
         return worker.ask(body["query"], body["history"])
     except WorkerFailure as exc:
