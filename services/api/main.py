@@ -12,7 +12,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 import jwt
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
+from preview import render_preview
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 from storage import ROOT, put, restore, erase
@@ -122,6 +123,39 @@ async def upload(request: Request):
             raise HTTPException(413, "File size changed. Retry the upload.")
         body.extend(chunk)
     return await run_in_threadpool(save, data, bytes(body))
+
+
+@app.post("/preview")
+def preview(request: Request):
+    data = claims(request, "preview")
+    chat, digest = data["chat"], data.get("digest", "")
+    if not re.fullmatch("[a-f0-9]{64}", digest):
+        raise HTTPException(400, "Invalid attachment.")
+    root = ROOT / chat
+    path = root / "uploads" / digest
+    try:
+        with lock:
+            if (ROOT / (chat + ".deleted")).exists() or data.get(
+                "revision", 0
+            ) < generation(root):
+                raise HTTPException(404, "Attachment no longer available.")
+            restore(path)
+            body = path.read_bytes()
+        if data.get("original"):
+            result = Response(body, media_type="application/octet-stream")
+        else:
+            result = render_preview(body, data["name"], data["page"])
+        result.headers["Cache-Control"] = "private, no-store"
+        result.headers["X-Content-Type-Options"] = "nosniff"
+        return result
+    except HTTPException:
+        raise
+    except FileNotFoundError:
+        raise HTTPException(404, "Attachment unavailable.")
+    except Exception:
+        raise HTTPException(
+            422, "Unable to display this file. Download the original instead."
+        )
 
 
 @app.post("/ask")

@@ -1,4 +1,5 @@
 from .tables import table_documents
+from .csv_layout import ROW_BATCH_SIZE
 from bs4 import BeautifulSoup
 from langchain_core.documents import Document
 import json
@@ -26,8 +27,6 @@ def load_csv(csv_path):
     3. Returns the batch documents for the main chunk pipeline;
        row documents go into table_documents (like PDF tables do).
     """
-
-    ROW_BATCH_SIZE = 50  # rows per Document; tune this freely
 
     df = pd.read_csv(csv_path, dtype=str).fillna("")
 

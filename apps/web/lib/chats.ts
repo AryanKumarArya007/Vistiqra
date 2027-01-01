@@ -15,6 +15,7 @@ export type Attachment = {
   size: number;
   pages: number;
   digest: string;
+  fromMessage?: number;
 };
 export type Message = {
   role: "user" | "assistant";

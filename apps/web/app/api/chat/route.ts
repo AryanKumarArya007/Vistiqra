@@ -31,7 +31,8 @@ export async function POST(request: Request) {
           new URL(process.env.BETTER_AUTH_URL || request.url).origin)
     )
       throw new Problem("Invalid request origin.", 403);
-    const { op, id, name, query, digest, receipt, size } = await request.json();
+    const { op, id, name, query, digest, receipt, size, page, original } =
+      await request.json();
     const config = { google, emailReady, configured: configured() };
     if (!configured()) {
       if (op === "init") return json({ ...config, user: null, recent: [] });
@@ -133,6 +134,46 @@ export async function POST(request: Request) {
       return json(publicChat(result));
     };
     switch (op) {
+      case "preview": {
+        const file = chat.files.find((f) => f.digest === digest);
+        if (!file) throw new Problem("Attachment no longer available.", 404);
+        if (
+          !Number.isSafeInteger(page) ||
+          page < 1 ||
+          (page > file.pages && !/\.csv$/i.test(file.name))
+        )
+          throw new Problem("Invalid page.");
+        const token = ticket("preview", id, {
+          digest: file.digest,
+          name: file.name,
+          page,
+          original: original === true,
+          revision: chat.revision ?? 0,
+        });
+        const response = await fetch(api() + "/preview", {
+          method: "POST",
+          cache: "no-store",
+          signal: request.signal,
+          headers: { Authorization: "Bearer " + token },
+        });
+        if (!response.ok)
+          throw new Problem(
+            "Preview unavailable. Check the file and document service.",
+            response.status,
+          );
+        return new Response(response.body, {
+          headers: {
+            "Content-Type":
+              response.headers.get("content-type") ||
+              "application/octet-stream",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            ...(original === true
+              ? { "Content-Disposition": "attachment" }
+              : {}),
+          },
+        });
+      }
       case "open":
         return temporary ? update({}) : json(publicChat(chat));
       case "delete": {
@@ -196,7 +237,10 @@ export async function POST(request: Request) {
           throw new Problem("File or filename already in this chat.");
         if (file)
           return update({
-            files: [...chat.files, file],
+            files: [
+              ...chat.files,
+              { ...file, fromMessage: chat.messages.length },
+            ],
             indexed: false,
             title: chat.title === "New chat" ? filename : chat.title,
           });
