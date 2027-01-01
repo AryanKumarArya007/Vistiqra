@@ -28,6 +28,7 @@ export type Chat = {
   updated: Date;
   files: Attachment[];
   messages: Message[];
+  historyStart?: number;
   indexed: boolean;
   removing?: boolean;
 };
@@ -56,7 +57,7 @@ export function publicChat(chat: Chat & { _id: ObjectId }) {
     title: chat.title,
     guest: !!chat.expires,
     expires: chat.expires,
-    files: chat.files.map(({ name, size, pages }) => ({ name, size, pages })),
+    files: chat.files,
     messages: chat.messages.map(displayMessage),
   };
 }

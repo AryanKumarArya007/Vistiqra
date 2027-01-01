@@ -13,6 +13,7 @@ import {
   Bookmark,
   Upload,
   Layers,
+  X,
 } from "lucide-react";
 import { Answer } from "@/components/answer";
 import { ProcessingStatus } from "@/components/processing-status";
@@ -20,6 +21,10 @@ import { Landscape, Brand } from "@/components/landscape";
 import { Account, type Session } from "@/components/account";
 import { action, attach, type Chat } from "@/lib/client";
 import "./chat.css";
+
+function fileKey(chat: Chat) {
+  return chat.id + "/" + chat.files.map((file) => file.digest).join("/");
+}
 
 export default function Workspace() {
   const [session, setSession] = useState<Session>({
@@ -58,7 +63,7 @@ export default function Workspace() {
     [],
   );
   function prepare(c: Chat) {
-    const key = c.id + "/" + c.files.length;
+    const key = fileKey(c);
     if (job.current?.key === key) return job.current.done;
     const task = { key, done: Promise.resolve(false) };
     job.current = task;
@@ -87,7 +92,7 @@ export default function Workspace() {
     return task.done;
   }
   function select(c: Chat | null) {
-    if (job.current && job.current.key !== c?.id + "/" + c?.files.length)
+    if (job.current && (!c || job.current.key !== fileKey(c)))
       cancelPreparation();
     change(c);
     if (c) sessionStorage.setItem("current", c.id);
@@ -204,6 +209,21 @@ export default function Workspace() {
       }
       report(errors.join(" • "));
       if (c.files.length > files.length) void prepare(c);
+      await refresh();
+    });
+  }
+  function detach(file: Chat["files"][number]) {
+    if (!chat || busy) return;
+    status("Removing file…");
+    run(async () => {
+      const updated: Chat = await action("detach", {
+        id: chat.id,
+        name: file.name,
+        digest: file.digest,
+      });
+      select(updated);
+      setReadyKey("");
+      if (updated.files.length) void prepare(updated);
       await refresh();
     });
   }
@@ -393,7 +413,7 @@ export default function Workspace() {
                 {files.length
                   ? progress
                     ? "You can ask now. We’ll answer as soon as your files are ready."
-                    : readyKey === chat?.id + "/" + files.length
+                    : chat && readyKey === fileKey(chat)
                       ? "All set! Your files are ready to search."
                       : "Ask a question across the files below."
                   : "Drop files here or add them below to start a conversation."}
@@ -429,6 +449,15 @@ export default function Workspace() {
                     <div key={f.name} title={f.name}>
                       <FileText size={16} />
                       <span>{f.name}</span>
+                      <button
+                        className="remove-file"
+                        title="Remove from chat"
+                        aria-label={`Remove ${f.name} from chat`}
+                        disabled={!!busy}
+                        onClick={() => detach(f)}
+                      >
+                        <X size={15} />
+                      </button>
                     </div>
                   ))}
                 </div>

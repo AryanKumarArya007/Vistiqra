@@ -3,7 +3,7 @@ export type Chat = {
   title: string;
   expires?: string;
   guest: boolean;
-  files: { name: string; size: number; pages: number }[];
+  files: { name: string; size: number; pages: number; digest: string }[];
   messages: { role: "user" | "assistant"; text: string }[];
 };
 export async function action(op: string, data: object = {}) {

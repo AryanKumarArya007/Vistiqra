@@ -3,6 +3,7 @@ import { ObjectId } from "mongodb";
 import { createHash, randomBytes } from "node:crypto";
 import { configured, connect, emailReady, google } from "@/lib/auth";
 import { ticket, verify } from "@/lib/tickets";
+import { questionHistory, withoutFile } from "@/lib/chat-files";
 import {
   api,
   limits,
@@ -147,6 +148,12 @@ export async function POST(request: Request) {
         if (typeof name === "string" && name.trim())
           return update({ title: name.trim().slice(0, 80) });
         break;
+      case "detach": {
+        const changes = withoutFile(chat, name, digest);
+        if (!changes)
+          throw new Problem("File no longer attached. Reload this chat.", 409);
+        return update(changes);
+      }
       case "upload":
       case "attach": {
         const file =
@@ -219,9 +226,7 @@ export async function POST(request: Request) {
         let globalRefund;
         try {
           globalRefund = await quota("questions", limits.daily);
-          const history = chat.messages
-            .slice(-20)
-            .map((m) => ({ role: m.role, text: m.raw || m.text }));
+          const history = questionHistory(chat);
           const result = await python("ask", id, {
             query,
             history,
