@@ -7,6 +7,7 @@ import {
   ArrowUp,
   FileText,
   MessageSquare,
+  LoaderCircle,
   Trash2,
   Pencil,
   UserRound,
@@ -21,8 +22,39 @@ import { AttachmentPreview } from "@/components/attachment-preview";
 import { ProcessingStatus } from "@/components/processing-status";
 import { Landscape, Brand } from "@/components/landscape";
 import { Account, type Session } from "@/components/account";
-import { action, attach, applyStatus, type Chat } from "@/lib/client";
+import {
+  action,
+  attach,
+  applyStatus,
+  clearUnread,
+  recentIndicator,
+  type RecentChat,
+  type Chat,
+} from "@/lib/client";
 import "./chat.css";
+
+function RecentIndicator({
+  state,
+}: {
+  state: ReturnType<typeof recentIndicator>;
+}) {
+  if (!state) return null;
+  const label = state === "processing" ? "Processing" : "Answer ready";
+  return (
+    <span
+      className="recent-indicator"
+      role="img"
+      aria-label={label}
+      title={label}
+    >
+      {state === "processing" ? (
+        <LoaderCircle className="motion-safe:animate-spin" aria-hidden />
+      ) : (
+        <span className="answer-dot" />
+      )}
+    </span>
+  );
+}
 
 export default function Workspace() {
   const [session, setSession] = useState<Session>({
@@ -179,6 +211,77 @@ export default function Workspace() {
       }
     });
   }, []);
+  const backgroundWork = session.recent.some(
+    (r) => r.processing && r.id !== chat?.id,
+  );
+  // One lightweight list request for all background chats, without transcripts.
+  useEffect(() => {
+    if (!session.user || !side) return;
+    let stopped = false,
+      running = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function sync() {
+      clearTimeout(timer);
+      if (stopped || running || document.hidden) return;
+      running = true;
+      const request = sessionRequest.current;
+      let delay = 5000;
+      try {
+        const recent: RecentChat[] = await action("recent");
+        if (stopped || request !== sessionRequest.current) return;
+        setSession((s) => ({ ...s, recent }));
+        delay = backgroundWork ? 2500 : 30000;
+      } catch {
+        // Keep the last good list while offline.
+      } finally {
+        running = false;
+        if (!stopped && !document.hidden) timer = setTimeout(sync, delay);
+      }
+    }
+    void sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [session.user?.email, side, chat?.id, chat?.job?.id, backgroundWork]);
+
+  // A hidden tab or a late response from an abandoned open must not count as read.
+  useEffect(() => {
+    const id = chat?.id,
+      jobId = chat?.unreadAnswer;
+    if (!id || !jobId) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    function seen() {
+      clearTimeout(timer);
+      if (document.hidden || stopped) return;
+      action("seen", { id, jobId })
+        .then(() => {
+          setSession((s) => ({
+            ...s,
+            recent: clearUnread(s.recent, id!, jobId!),
+          }));
+          change((c) =>
+            c && c.id === id && c.unreadAnswer === jobId
+              ? { ...c, unreadAnswer: undefined }
+              : c,
+          );
+        })
+        .catch(() => {
+          if (!stopped) timer = setTimeout(seen, 5000);
+        });
+    }
+    seen();
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", seen);
+    };
+  }, [chat?.id, chat?.unreadAnswer]);
+
   // Polling only observes MongoDB. Stopping it never stops the work.
   useEffect(() => {
     const id = chat?.id,
@@ -324,6 +427,7 @@ export default function Workspace() {
       try {
         const next = await enqueue(chat, text);
         if (current()) select(next);
+        else await refresh();
       } catch (e) {
         if (current()) write(text);
         throw e;
@@ -469,6 +573,7 @@ export default function Workspace() {
                   >
                     <MessageSquare />
                     <span>{r.title}</span>
+                    <RecentIndicator state={recentIndicator(r, chat)} />
                   </button>
                   <button
                     className="icon delete-chat"

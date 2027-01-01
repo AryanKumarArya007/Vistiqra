@@ -115,7 +115,7 @@ export async function POST(request: Request) {
               ],
             },
           },
-          $set: { indexed: true, updated: new Date() },
+          $set: { indexed: true, updated: new Date(), unreadAnswer: job.id },
           $unset: { job: 1 },
         });
         if (saved.modifiedCount) refunds.length = 0;

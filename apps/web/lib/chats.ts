@@ -35,6 +35,7 @@ export type Job = {
 };
 export type Chat = {
   job?: Job;
+  unreadAnswer?: string;
   failure?: { message: string; query?: string };
   owner: string;
   title: string;
@@ -76,6 +77,7 @@ export function publicChat(chat: Chat & { _id: ObjectId }) {
     expires: chat.expires,
     files: chat.files,
     indexed: chat.indexed,
+    unreadAnswer: chat.unreadAnswer,
     job: chat.job && {
       id: chat.job.id,
       progress: chat.job.progress,

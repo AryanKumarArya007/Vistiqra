@@ -2,13 +2,14 @@
 import { createAuthClient } from "better-auth/react";
 import { useState, useRef, useEffect } from "react";
 import { X } from "lucide-react";
+import type { RecentChat } from "@/lib/client";
 const auth = createAuthClient();
 export type Session = {
   user: null | { name: string; email: string };
   emailReady: boolean;
   google: boolean;
   configured: boolean;
-  recent: { id: string; title: string }[];
+  recent: RecentChat[];
   connectionError?: string;
   connecting?: boolean;
 };

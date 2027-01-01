@@ -1,5 +1,12 @@
 import type { Evidence } from "./evidence";
+export type RecentChat = {
+  id: string;
+  title: string;
+  processing: boolean;
+  unreadAnswer?: string;
+};
 export type Chat = {
+  unreadAnswer?: string;
   id: string;
   title: string;
   expires?: string;
@@ -26,7 +33,7 @@ export async function action(op: string, data: object = {}) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ op, ...data }),
-    keepalive: op === "ask" || op === "attach",
+    keepalive: op === "ask" || op === "attach" || op === "seen",
   });
   const payload = await res.json().catch(() => null);
   if (!res.ok || !payload)
@@ -72,4 +79,18 @@ export function applyStatus(
   if (next.job?.id === job && next.job.progress === current.job.progress)
     return current;
   return next;
+}
+
+export function recentIndicator(row: RecentChat, active: Chat | null) {
+  if (row.id === active?.id) return active.job ? "processing" : null;
+  if (row.processing) return "processing";
+  return row.unreadAnswer ? "ready" : null;
+}
+
+export function clearUnread(rows: RecentChat[], id: string, answer: string) {
+  return rows.map((row) =>
+    row.id === id && row.unreadAnswer === answer
+      ? { ...row, unreadAnswer: undefined }
+      : row,
+  );
 }

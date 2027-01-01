@@ -100,6 +100,22 @@ aside small {
   align-items: center;
   gap: 3px;
 }
+.recent-chat .recent-indicator {
+  display: grid;
+  place-items: center;
+  flex: 0 0 18px;
+  height: 18px;
+  margin-left: auto;
+  color: #ebc59f;
+  overflow: visible;
+}
+.recent-indicator .answer-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #72df9c;
+  box-shadow: 0 0 0 3px #72df9c17;
+}
 .recent-chat .delete-chat:hover,
 .recent-chat .delete-chat:focus-visible {
   color: #ffb398;

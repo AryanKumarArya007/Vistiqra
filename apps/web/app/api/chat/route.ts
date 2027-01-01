@@ -76,41 +76,49 @@ export async function POST(request: Request) {
       expires = new Date(+now + 3600000);
     await indexes();
     const collection = chats();
-    if (op === "init") {
+    if (op === "init" || op === "recent") {
       // Local installs may have no cleanup cron. Retry only this visitor's purges.
-      after(async () => {
-        try {
-          const pending = await collection
-            .find(
-              { owner: { $in: [owner, guest] }, removing: true },
-              { projection: { _id: 1 } },
-            )
-            .limit(10)
-            .toArray();
-          for (const row of pending) {
-            try {
-              await purge(row._id);
-            } catch {
-              /* Still marked for retry. */
+      if (op === "init")
+        after(async () => {
+          try {
+            const pending = await collection
+              .find(
+                { owner: { $in: [owner, guest] }, removing: true },
+                { projection: { _id: 1 } },
+              )
+              .limit(10)
+              .toArray();
+            for (const row of pending) {
+              try {
+                await purge(row._id);
+              } catch {
+                /* Still marked for retry. */
+              }
             }
+          } catch {
+            /* The next visit or scheduled cleanup can retry. */
           }
-        } catch {
-          /* The next visit or scheduled cleanup can retry. */
-        }
-      });
+        });
       const recent = user
         ? await collection
             .find(
               { owner, removing: { $ne: true } },
-              { projection: { title: 1 } },
+              { projection: { title: 1, "job.id": 1, unreadAnswer: 1 } },
             )
             .sort({ updated: -1 })
             .toArray()
         : [];
+      const rows = recent.map((c) => ({
+        id: c._id,
+        title: c.title,
+        processing: !!c.job,
+        unreadAnswer: c.unreadAnswer,
+      }));
+      if (op === "recent") return json(rows);
       return json({
         ...config,
         user: user ? { name: user.name, email: user.email } : null,
-        recent: recent.map((c) => ({ id: c._id, title: c.title })),
+        recent: rows,
       });
     }
     if (op === "new") {
@@ -143,6 +151,16 @@ export async function POST(request: Request) {
       removing: { $ne: true },
       $or: [{ expires: { $exists: false } }, { expires: { $gt: now } }],
     };
+    if (op === "seen") {
+      // An acknowledgement for an older answer must never clear a newer one.
+      if (typeof jobId !== "string" || !/^[a-f0-9]{32}$/.test(jobId))
+        throw new Problem("Invalid answer identifier.");
+      await collection.updateOne(
+        { ...access, unreadAnswer: jobId },
+        { $unset: { unreadAnswer: 1 } },
+      );
+      return json({ ok: true });
+    }
     const chat = await collection.findOne(access);
     if (!chat) throw new Problem("Chat unavailable or expired.", 404);
     // Reading a chat or a retained attachment never depends on the cleanup worker.
@@ -310,6 +328,7 @@ export async function POST(request: Request) {
               historyStart: 1,
               job: 1,
               failure: 1,
+              unreadAnswer: 1,
             },
           },
         );
