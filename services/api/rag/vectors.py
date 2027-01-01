@@ -34,11 +34,16 @@ def save_embedded_files_manifest(file_hashes):
 
 @lru_cache(maxsize=1)
 def embedding_model():
-    return HuggingFaceEmbeddings(
+    options = dict(
         model_name="BAAI/bge-large-en-v1.5",
-        model_kwargs={"device": "cpu"},
         encode_kwargs={"normalize_embeddings": True},
     )
+    try:
+        return HuggingFaceEmbeddings(
+            **options, model_kwargs={"device": "cpu", "local_files_only": True}
+        )
+    except OSError:
+        return HuggingFaceEmbeddings(**options, model_kwargs={"device": "cpu"})
 
 
 class CachedEmbeddings(Embeddings):

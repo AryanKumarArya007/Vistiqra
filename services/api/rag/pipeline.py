@@ -88,7 +88,11 @@ class KnowledgeBase:
             for item in history[-20:]
         ]
         previous = previous_table(history, self.tables)
-        matches = match_tables(query, self.tables, reranker, previous)
+        matches = (
+            match_tables(query, self.tables, reranker(), previous)
+            if self.tables
+            else []
+        )
         mode, selected, condition, alternatives = plan(
             llm, query, history, matches, previous
         )

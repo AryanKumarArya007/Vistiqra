@@ -4,8 +4,7 @@ from .cache import load_json_cache
 from .cache import save_json_cache
 from .models import groq_vision_client
 from .models import vision_model
-from PIL import Image
-from .ocr import lines
+from .progress import report
 from .metrics import event
 from .scheduler import completion, transient
 from .vision_limit import IncompleteVision, describe
@@ -17,77 +16,17 @@ import os
 
 
 def classify_image_type(image_path: str) -> tuple[str, str]:
-    """
-    Two-stage classification.
-
-    Stage 1: Is this plain running text OR visual content?
-    Stage 2: If visual, what sub-type is it?
-
-    Returns tuple: (broad_type, sub_type)
-
-    broad_type: "text_image" | "visual_content"
-    sub_type  : "plain_text" | "photo" | "diagram" | "chart" |
-                "table" | "invoice" | "mixed"
-    """
-
+    """Classify the full image once. Only explicit plain text takes the OCR path."""
     try:
-        img = Image.open(image_path).convert("RGB")
-
-        # STAGE 1: Broad classification
-
-        stage1_prompt = """Look at this image carefully.
-
-Classify it into ONE of these two categories:
-
-text_image     — The image contains ONLY paragraphs of plain running text
-                 with no tables, no diagrams, no charts, no drawings,
-                 no logos, no photos. Pure text document pages only.
-
-visual_content — The image contains ANY of: diagrams, flowcharts,
-                 charts, graphs, tables, invoices, photos, drawings,
-                 UML diagrams, architecture diagrams, maps, forms,
-                 or any combination of text WITH visual structure.
-                 When in doubt, choose this.
-
-Reply with ONLY one word: text_image OR visual_content"""
-
+        report("Classifying visual content")
         with open(image_path, "rb") as f:
             image_data = base64.b64encode(f.read()).decode("utf-8")
         ext = image_path.split(".")[-1].lower()
         mime = "image/png" if ext == "png" else "image/jpeg"
+        prompt = """Look at this image and classify it into ONE type:
 
-        response1 = completion(
-            groq_vision_client,
-            "classify",
-            model=vision_model,
-            messages=[
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "image_url",
-                            "image_url": {"url": f"data:{mime};base64,{image_data}"},
-                        },
-                        {"type": "text", "text": stage1_prompt},
-                    ],
-                }
-            ],
-            max_tokens=10,
-        )
-        broad_type = response1.choices[0].message.content.strip().lower()
-
-        if broad_type not in {"text_image", "visual_content"}:
-            broad_type = "visual_content"  # default to visual when unsure
-
-        print(f"  [Classify Stage 1] broad_type = {broad_type}")
-
-        # If plain text, no need for stage 2
-        if broad_type == "text_image":
-            return ("text_image", "plain_text")
-
-        # STAGE 2: Sub-classify the visual content
-
-        stage2_prompt = """Look at this image and classify it into ONE of these sub-types:
+text_image   — ONLY paragraphs of plain running text. No tables, diagrams,
+               charts, photos, drawings, logos or forms. When unsure use mixed.
 
 photo        — Real-world photograph (people, places, objects, machines).
                No diagrams or data visualization.
@@ -114,11 +53,11 @@ mixed        — Contains multiple types above together
                (e.g. a page with both a diagram AND a table,
                or text with embedded charts).
 
-Reply with ONLY one word from: photo, diagram, chart, table, invoice, mixed"""
+Reply with ONLY one word from: text_image, photo, diagram, chart, table, invoice, mixed"""
 
-        response2 = completion(
+        response = completion(
             groq_vision_client,
-            "subtype",
+            "classify",
             model=vision_model,
             messages=[
                 {
@@ -128,22 +67,22 @@ Reply with ONLY one word from: photo, diagram, chart, table, invoice, mixed"""
                             "type": "image_url",
                             "image_url": {"url": f"data:{mime};base64,{image_data}"},
                         },
-                        {"type": "text", "text": stage2_prompt},
+                        {"type": "text", "text": prompt},
                     ],
                 }
             ],
             max_tokens=10,
         )
-        sub_type = response2.choices[0].message.content.strip().lower()
+        sub_type = response.choices[0].message.content.strip().lower()
+        if sub_type == "text_image":
+            return ("text_image", "plain_text")
 
         valid_sub = {"photo", "diagram", "chart", "table", "invoice", "mixed"}
 
         if sub_type not in valid_sub:
             sub_type = "diagram"  # default to diagram when unsure
 
-        print(f"  [Classify Stage 2] sub_type = {sub_type}")
-
-        return (broad_type, sub_type)
+        return ("visual_content", sub_type)
 
     except Exception as e:
         if transient(e):
@@ -160,7 +99,7 @@ def analyze_image_with_vision_llm(image_path: str, sub_type: str = "diagram") ->
     """
 
     try:
-        img = Image.open(image_path).convert("RGB")
+        report("Analyzing visual details")
 
         # PHOTO → Caption prompt
 
@@ -295,7 +234,7 @@ Be thorough, precise, and structured."""
 
 def _smart_image_to_text_uncached(image_path: str) -> str:
     """
-    Hybrid router using two-stage classification.
+    Hybrid router using full-image classification.
 
     text_image  → OCR (faster, more accurate for plain text)
     everything else → Vision LLM (photos, diagrams, charts,
@@ -311,6 +250,8 @@ def _smart_image_to_text_uncached(image_path: str) -> str:
 
     if broad_type == "text_image":
         print(f"  [Router] Routing to OCR (plain text)")
+
+        from .ocr import lines
 
         ocr_lines = lines(image_path, PAGE_CACHE_DIR)
 
@@ -334,6 +275,8 @@ def _smart_image_to_text_uncached(image_path: str) -> str:
     # (at least extract whatever text is present)
 
     print(f"  [Router] Vision LLM failed, OCR emergency fallback")
+
+    from .ocr import lines
 
     event("ocr_fallback")
     ocr_lines = lines(image_path, PAGE_CACHE_DIR)

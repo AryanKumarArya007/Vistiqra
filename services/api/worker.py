@@ -98,6 +98,7 @@ class Worker:
     folder = None
     ready = False
     last_progress = 0.0
+    last_requested = 0.0
     status = "Loading models"
 
     def stop(self):
@@ -106,6 +107,7 @@ class Worker:
             self.process.join(5)
             if self.process.is_alive():
                 self.process.kill()
+                self.process.join(5)
             self.pipe.close()
         self.process = self.folder = None
         self.ready = False
@@ -128,6 +130,7 @@ class Worker:
     def start(self, folder):
         """Start once and poll the pipe without tying up the HTTP request."""
         if self.process and self.folder == folder:
+            self.last_requested = time.monotonic()
             if not self.ready:
                 self.poll_index()
                 return self.ready
@@ -138,6 +141,21 @@ class Worker:
                 self.poll_index()
             except (WorkerFailure, EOFError, TimeoutError):
                 self.stop()
+        # Don't let an abandoned upload spend the entire vision allowance
+        # while another chat is waiting. Only interrupt resumable extraction,
+        # never a Chroma write or an answer in flight.
+        if (
+            self.process
+            and not self.ready
+            and self.last_requested
+            and time.monotonic() - self.last_requested > 25
+            and self.status in {
+                "Waiting for vision capacity",
+                "Classifying visual content",
+                "Analyzing visual details",
+            }
+        ):
+            self.stop()
         # Give the preparing chat time to send its answer request before
         # a competing poll replaces its freshly initialized index.
         # A preloaded demo has no pending upload to protect.
@@ -149,6 +167,7 @@ class Worker:
             )
         ):
             return False
+        self.last_requested = time.monotonic()
         if self.process and self.process.is_alive():
             self.ready = False
             self.folder = folder

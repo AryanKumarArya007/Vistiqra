@@ -68,6 +68,7 @@ class Scheduler:
         self.tokens = None
         self.reset = 0
         self.estimates = {}
+        self.output_caps = {}
 
     def reserve(self, stage):
         while True:
@@ -105,6 +106,14 @@ class Scheduler:
                 self.blocked = max(self.blocked, now + 60)
 
     def call(self, client, stage, **kwargs):
+        model = kwargs.get("model")
+        # Only reuse a provider-confirmed 1000-token cap for that same model.
+        if (
+            stage == "analyze"
+            and kwargs.get("max_tokens") == 2048
+            and self.output_caps.get(model) == 1000
+        ):
+            kwargs["max_tokens"] = 1000
         for attempt in range(4):
             self.reserve(stage)
             try:
@@ -120,6 +129,8 @@ class Scheduler:
                 event("vision_error", status=status, attempt=attempt + 1)
                 limit = output_limit(exc)
                 if limit:
+                    if model and limit == 1000 and kwargs.get("max_tokens") == 2048:
+                        self.output_caps[model] = limit
                     event("vision_output_limit", limit=limit)
                     raise VisionOutputLimit(limit) from exc
                 if not transient(exc):

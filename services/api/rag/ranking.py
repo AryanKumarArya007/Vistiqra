@@ -4,14 +4,22 @@ from .neighbors import get_dedup_key
 from .neighbors import get_neighbor_stable_id
 from .neighbors import get_page_neighbor
 from .neighbors import get_parent_page
-from sentence_transformers import CrossEncoder
+from functools import lru_cache
 import time
 
-reranker = CrossEncoder(
-    "cross-encoder/ms-marco-MiniLM-L-6-v2",  # switched from L-12 -> L-6
-    max_length=384,  # caps cost on long vision chunks
-    device="cpu",
-)
+
+@lru_cache(maxsize=1)
+def reranker():
+    from sentence_transformers import CrossEncoder
+
+    name = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    options = dict(max_length=384, device="cpu")
+    try:
+        return CrossEncoder(name, local_files_only=True, **options)
+    except OSError:
+        return CrossEncoder(name, **options)
+
+
 TOP_CONTEXT = 15
 
 
@@ -23,7 +31,7 @@ def rank(query, docs, stable_id_to_chunk, parent_store, sections=None):
         (query, sections.passage(doc) if sections else doc.page_content) for doc in docs
     ]
 
-    scores = reranker.predict(pairs)
+    scores = reranker().predict(pairs)
 
     print(f"Reranker Time: {time.time() - rerank_start:.2f} sec")
 

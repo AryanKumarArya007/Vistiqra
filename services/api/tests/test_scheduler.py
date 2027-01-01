@@ -78,3 +78,19 @@ class Scheduling(TestCase):
         client.chat.completions.with_raw_response.create.side_effect = [error, raw]
         self.s.call(client, "vision")
         self.assertAlmostEqual(self.now, 9.1)
+
+    def test_confirmed_output_limit_is_reused_only_for_the_same_model(self):
+        client = Mock()
+        error = RuntimeError("output tokens per minute: Limit 1000, Requested 2048.")
+        error.status_code = 429
+        raw = Mock(headers={})
+        raw.parse.return_value.usage.total_tokens = 20
+        create = client.chat.completions.with_raw_response.create
+        create.side_effect = [error, raw, raw]
+        with self.assertRaises(VisionOutputLimit):
+            self.s.call(client, "analyze", model="a", max_tokens=2048)
+        self.s.call(client, "analyze", model="a", max_tokens=2048)
+        self.s.call(client, "analyze", model="b", max_tokens=2048)
+        self.assertEqual(
+            [c.kwargs["max_tokens"] for c in create.call_args_list], [2048, 1000, 2048]
+        )
