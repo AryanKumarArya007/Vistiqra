@@ -34,7 +34,7 @@ class PreviewTest(unittest.TestCase):
             path.parent.mkdir(parents=True)
             with fitz.open() as pdf:
                 pdf.new_page(width=100, height=200)
-                pdf.new_page(width=200, height=100)
+                pdf.new_page(width=200, height=100).insert_text((10, 30), "Evidence")
                 path.write_bytes(pdf.tobytes())
             client = TestClient(main.app)
 
@@ -58,6 +58,9 @@ class PreviewTest(unittest.TestCase):
             self.assertEqual(get(digest="../other").status_code, 400)
             self.assertEqual(get(page=3).status_code, 404)
             self.assertEqual(get(original=True).content, path.read_bytes())
+            layout = get(layout=True).json()
+            self.assertEqual(layout["words"][0][0], "Evidence")
+            self.assertTrue(layout["image"].startswith("data:image/jpeg;base64,"))
             response = get()
             self.assertEqual(response.headers["cache-control"], "private, no-store")
             with Image.open(io.BytesIO(response.content)) as image:

@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 load_dotenv()
 import jwt
 from fastapi import FastAPI, HTTPException, Request, Response
-from preview import render_preview
+from preview import render_preview, cached_layout
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 from storage import ROOT, put, restore, erase
@@ -144,7 +144,13 @@ def preview(request: Request):
         if data.get("original"):
             result = Response(body, media_type="application/octet-stream")
         else:
-            result = render_preview(body, data["name"], data["page"])
+            result = render_preview(
+                body,
+                data["name"],
+                data["page"],
+                layout=data.get("layout", False),
+                ocr=cached_layout(path, data["page"]),
+            )
         result.headers["Cache-Control"] = "private, no-store"
         result.headers["X-Content-Type-Options"] = "nosniff"
         return result
@@ -191,7 +197,7 @@ def demo_question(body):
         raise HTTPException(429, "Live demo limit reached. Try a suggested question.")
     demo_requests.append(now)
     result = worker.ask(body["query"], body["history"])
-    return {"text": result["text"]}
+    return {k: result[k] for k in ("text", "evidence") if k in result}
 
 
 def process_question(body, chat):

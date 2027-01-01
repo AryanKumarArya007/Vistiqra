@@ -64,7 +64,7 @@ def _lookup(table, subject):
             yield header, headers[col], records
 
 
-def csv_answer(query, tables):
+def csv_answer(query, tables, evidence=None):
     request = _REQUEST.fullmatch(_normal(query).rstrip("?.!"))
     if not request:
         return None
@@ -83,6 +83,15 @@ def csv_answer(query, tables):
             return None
         unique.setdefault(key, (label, number))
     citation = render("[DOC1]", references([table.first]))
+    if evidence is not None:
+        evidence.append(
+            dict(
+                file=table.first.metadata["source_file"],
+                page=1,
+                rows=[number for _, number in unique.values()],
+                columns=[name, column],
+            )
+        )
     heading = f"**{len(unique)}** matching {_cell(name[:-5])}" + (
         "s" if len(unique) != 1 else ""
     )

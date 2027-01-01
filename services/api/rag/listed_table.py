@@ -21,7 +21,7 @@ def _cells(row):
     return sorted(columns)
 
 
-def listed_table(query, chunks):
+def listed_table(query, chunks, evidence=None):
     # Do not bypass reasoning for summaries, comparisons or filtered lists.
     request = re.fullmatch(
         r"(?:please )?(?:list|show|display|reproduce|print) (?:the )?(.+)",
@@ -59,13 +59,13 @@ def listed_table(query, chunks):
     if len(matches) != 1:
         return None
     chain, headers, heading_text = matches[0]
-    return verified_table(chain, headers, heading_text)
+    return verified_table(chain, headers, heading_text, evidence=evidence)
 
 
 UNVERIFIED = "I couldn't verify every indexed row of this table. Please check the original document."
 
 
-def verified_table(chain, headers, heading_text, decisions=None):
+def verified_table(chain, headers, heading_text, decisions=None, evidence=None):
     """Require one decision per indexed row and one rendered line per inclusion."""
     expected = {get_dedup_key(row) for group in chain for row in group}
     if not expected or len(expected) != sum(map(len, chain)):
@@ -87,6 +87,10 @@ def verified_table(chain, headers, heading_text, decisions=None):
     refs = references([group[0] for group in chain])
     for number, group in enumerate(chain, 1):
         citation = render(f"[DOC{number}]", refs)
+        ref = refs[f"DOC{number}"]
+        source = dict(
+            file=ref["source_file"], page=ref["start_page"], rows=[], quotes=[]
+        )
         positions = sorted(row.metadata["row_number"] for row in group)
         if positions != list(range(positions[0], positions[0] + len(group))):
             return UNVERIFIED
@@ -100,8 +104,15 @@ def verified_table(chain, headers, heading_text, decisions=None):
             if key not in included:
                 continue
             cells = [_cell(value) for _, _, value in fields]
+            source["rows"].append(row.metadata["row_number"])
+            if source["file"].lower().endswith(".pdf"):
+                source["quotes"].extend(
+                    str(value) for _, _, value in fields if len(str(value)) >= 5
+                )
             lines.append("| " + " | ".join(cells) + f" {citation} |")
             emitted.add(key)
+        if evidence is not None and source["rows"]:
+            evidence.append(source)
     if emitted != included:
         return UNVERIFIED
     if not included:

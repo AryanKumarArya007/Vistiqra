@@ -123,7 +123,7 @@ def _display(value):
     return _cell(value)
 
 
-def _run(table, plan):
+def _run(table, plan, evidence=None):
     headers = [_normal(h) for h in table.headers]
 
     def index(name):
@@ -148,6 +148,7 @@ def _run(table, plan):
     ):
         raise ValueError("Invalid selection")
     rows = []
+    row_numbers = {}
     seen = set()
     for group in table.groups:
         for doc in group:
@@ -161,6 +162,7 @@ def _run(table, plan):
                 all(_matches(row[i], op, v) for i, op, v in g) for g in filters
             ):
                 rows.append(row)
+                row_numbers[id(row)] = number
     if seen != set(range(1, len(seen) + 1)):
         return UNVERIFIED
     citation = render("[DOC1]", references([table.first]))
@@ -185,8 +187,10 @@ def _run(table, plan):
             list(key) + [_aggregate(op, i, group) for op, i in metrics]
             for key, group in groups.items()
         ]
+        contributors = {id(out): group for out, group in zip(output, groups.values())}
     else:
         output = [[row[i] for i in keys] for row in rows]
+        contributors = {id(out): [row] for out, row in zip(output, rows)}
 
     sort_keys = {}
     for i, direction in reversed(plan.sort):
@@ -223,14 +227,29 @@ def _run(table, plan):
     lines.extend(
         "| " + " | ".join(map(_display, row)) + " |" for row in output[: plan.limit]
     )
+    if evidence is not None:
+        columns = set(keys) | {i for _, i in metrics if i is not None}
+        columns.update(i for group in filters for i, _, _ in group)
+        evidence.append(
+            dict(
+                file=table.first.metadata["source_file"],
+                page=1,
+                rows=[
+                    row_numbers[id(row)]
+                    for out in output[: plan.limit]
+                    for row in contributors[id(out)]
+                ],
+                columns=[table.headers[i] for i in sorted(columns)],
+            )
+        )
     return "\n".join(lines)
 
 
-def calculate(table, spec):
+def calculate(table, spec, evidence=None):
     if table is None:
         return "Which CSV file should I use for this calculation?"
     try:
-        return _run(table, Calculation.model_validate(spec))
+        return _run(table, Calculation.model_validate(spec), evidence)
     except (ValueError, InvalidOperation):
         return (
             "I couldn't verify this calculation. Please specify the CSV columns, "

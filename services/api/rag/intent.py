@@ -107,7 +107,7 @@ def _batches(groups):
         yield batch
 
 
-def table_answer(model, table, query, condition=None):
+def table_answer(model, table, query, condition=None, evidence=None):
     decisions = None
     if condition:
         decisions = {}
@@ -132,5 +132,5 @@ def table_answer(model, table, query, condition=None):
                 (get_dedup_key(row), flag) for row, flag in zip(batch, flags)
             )
     return verified_table(
-        table.groups, table.headers, table.title or "Results", decisions
+        table.groups, table.headers, table.title or "Results", decisions, evidence
     )

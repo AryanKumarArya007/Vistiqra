@@ -1,6 +1,7 @@
 from .metrics import timed
 from .citations import references
 from .citations import render
+from .evidence import capture
 from .models import llm
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 import time
@@ -26,7 +27,7 @@ I could not find that information in the document."""
 
 
 @timed("answer")
-def answer(query, top_docs, chat_history):
+def answer(query, top_docs, chat_history, *, evidence=None):
     citation_map = references(top_docs)
     context_parts = []
     for i, doc in enumerate(top_docs, start=1):
@@ -73,6 +74,7 @@ def answer(query, top_docs, chat_history):
     - Place the ID in brackets immediately after the sentence that uses it: e.g. "The cost is ₹10 lakh [DOC2]."
     - Do NOT cite a DOC ID unless that exact document block contains the answer.
     - Do NOT invent, guess, or combine DOC IDs. If unsure, omit the citation.
+    - For each cited fact, immediately after its [DOCn] add <support>one short verbatim supporting phrase from that block</support>. Copy a distinctive continuous span of 5–25 words exactly. These tags are private citation metadata. Omit tags if there is no exact text. Never interrupt a Markdown table with tags.
     - If the answer is not in the context, reply exactly: I could not find that information in the document.
 
 
@@ -98,5 +100,7 @@ def answer(query, top_docs, chat_history):
 
     print(f"LLM Time: {time.time() - llm_start:.2f} sec")
 
-    raw_answer = response.content
+    raw_answer, spans = capture(response.content, top_docs, query)
+    if evidence is not None:
+        evidence.extend(spans)
     return render(raw_answer, citation_map), raw_answer

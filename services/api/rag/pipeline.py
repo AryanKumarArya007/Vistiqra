@@ -1,6 +1,7 @@
 """Per-chat search state. The process shares only model weights across loads."""
 
 import json
+from functools import partial
 from .metrics import timed
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage
@@ -73,9 +74,13 @@ class KnowledgeBase:
         table_documents.clear()
 
     def ask(self, query, history):
-        table = csv_answer(query, self.tables) or listed_table(query, self.chunks)
+        evidence = []
+        generate = partial(answer, evidence=evidence)
+        table = csv_answer(query, self.tables, evidence) or listed_table(
+            query, self.chunks, evidence
+        )
         if table:
-            return {"text": table, "raw": table}
+            return {"text": table, "raw": table, "evidence": evidence}
         messages = [
             (HumanMessage if item["role"] == "user" else AIMessage)(
                 content=item["text"]
@@ -88,20 +93,20 @@ class KnowledgeBase:
             llm, query, history, matches, previous
         )
         if mode == "calculate":
-            result = calculate(selected, condition)
-            return {"text": result, "raw": result}
+            result = calculate(selected, condition, evidence)
+            return {"text": result, "raw": result, "evidence": evidence}
         if mode in ("all", "filter"):
-            result = table_answer(llm, selected, query, condition)
-            return {"text": result, "raw": result}
+            result = table_answer(llm, selected, query, condition, evidence)
+            return {"text": result, "raw": result, "evidence": evidence}
         if mode == "summary":
             parts = [_part(group, []) for group in selected.groups]
             if sum(len(d.page_content) for d in parts) <= 15000:
-                text, raw = answer(query, parts, messages)
-                return {"text": text, "raw": raw}
+                text, raw = generate(query, parts, messages)
+                return {"text": text, "raw": raw, "evidence": evidence}
         docs = search(query, self.retriever, self.bm25, self.chunks, alternatives)
         for table, score in matches:
             if score > 0 and table.first not in docs:
                 docs.append(table.first)
         context, hits = rank(query, docs, self.by_id, self.parents, self.sections)
-        text, raw = answer_with_fallback(answer, query, context, hits, messages)
-        return {"text": text, "raw": raw}
+        text, raw = answer_with_fallback(generate, query, context, hits, messages)
+        return {"text": text, "raw": raw, "evidence": evidence}

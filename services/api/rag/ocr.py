@@ -4,6 +4,10 @@ from .metrics import timed
 
 from paddleocr import PaddleOCR
 from threading import Lock
+from pathlib import Path
+import re
+from PIL import Image
+from .cache import save_json_cache
 
 _lock = Lock()
 
@@ -12,6 +16,35 @@ engine = PaddleOCR(use_angle_cls=True, lang="en", enable_mkldnn=False)
 
 
 @timed("ocr")
-def lines(path):
+def lines(path, directory=None):
     with _lock:
-        return [line for page in engine.predict(path) for line in page["rec_texts"]]
+        pages = list(engine.predict(path))
+        result = [line for page in pages for line in page["rec_texts"]]
+        # Keep the detected line positions from the existing OCR pass.
+        if directory and pages:
+            try:
+                _save_layout(pages[0], path, directory)
+            except (AttributeError, TypeError, ValueError, OSError):
+                # Position data is optional for older OCR engines.
+                pass
+        return result
+
+
+def _save_layout(page, path, directory):
+    boxes = page.get("rec_boxes")
+    if boxes is not None:
+        with Image.open(path) as image:
+            width, height = image.size
+        layout = [
+            [
+                text,
+                100 * float(x) / width,
+                100 * float(y) / height,
+                100 * (float(right) - float(x)) / width,
+                100 * (float(bottom) - float(y)) / height,
+            ]
+            for text, (x, y, right, bottom) in zip(page["rec_texts"], boxes)
+        ]
+        match = re.fullmatch(r"page-(\d+)\.png", Path(path).name)
+        number = int(match[1]) + 1 if match else 1
+        save_json_cache(Path(directory) / f"layout-{number}.json", layout)

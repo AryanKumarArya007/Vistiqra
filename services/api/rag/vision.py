@@ -312,7 +312,7 @@ def _smart_image_to_text_uncached(image_path: str) -> str:
     if broad_type == "text_image":
         print(f"  [Router] Routing to OCR (plain text)")
 
-        ocr_lines = lines(image_path)
+        ocr_lines = lines(image_path, PAGE_CACHE_DIR)
 
         extracted = "\n".join(ocr_lines)
 
@@ -336,7 +336,7 @@ def _smart_image_to_text_uncached(image_path: str) -> str:
     print(f"  [Router] Vision LLM failed, OCR emergency fallback")
 
     event("ocr_fallback")
-    ocr_lines = lines(image_path)
+    ocr_lines = lines(image_path, PAGE_CACHE_DIR)
 
     return "\n".join(ocr_lines)
 
