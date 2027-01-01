@@ -17,6 +17,18 @@ export const examples = [
           "The proposed targets are **at least 95%** accuracy for critical numbers and units after confirmation and **at least 0.90 F1** for contradiction detection. Median response time targets are **2.5 seconds for speech** and **5 seconds for images**. These are goals, not measured results.",
         page: 13,
       },
+      {
+        question: "What went wrong in the voltage example?",
+        answer:
+          "The worker said **230 V**, but the photo showed **203 V**. Both fields were filled in, so a simple check for missing values would miss the discrepancy. Finding it after the visit could mean another trip to the site.",
+        page: 2,
+      },
+      {
+        question: "How will the team study why reports get returned?",
+        answer:
+          "The team plans to ask **5–8 workers** and **2–3 reviewers** to walk through a returned report. They’ll identify what the worker could have corrected while still on site.",
+        page: 3,
+      },
     ],
   },
   {
@@ -34,6 +46,18 @@ export const examples = [
         question: "Who recorded the fastest sprint?",
         answer:
           "**Ramiz Slimani** of Algeria recorded the highest top speed at **36.4 km/h** in match M00004. Idrissa Seck followed at 36.3 km/h, and Luis Lapadula reached 36.0 km/h.",
+        page: 1,
+      },
+      {
+        question: "Which three teams have the highest average market value?",
+        answer:
+          "Italy leads on **average market value per player** across the 199 records. Values are rounded to the nearest euro.\n\n| Rank | Team | Average value |\n|---:|---|---:|\n| 1 | Italy | €31,373,048 |\n| 2 | Algeria | €28,964,883 |\n| 3 | Netherlands | €28,770,272 |",
+        page: 1,
+      },
+      {
+        question: "How many minutes did Italian midfielders play in total?",
+        answer:
+          "The **six Italian midfielders** played **240 minutes** in total, an average of **40 minutes per player**. This uses match minutes from the CSV, excluding cumulative tournament totals.",
         page: 1,
       },
     ],
@@ -55,6 +79,18 @@ export const examples = [
           "**No.** Accenture says hiring is based on merit and it has not authorized anyone to collect money in exchange for a job. The notice directs candidates to the [Business Ethics Line](https://businessethicsline.com/accenture) to report payment demands.",
         page: 2,
       },
+      {
+        question: "What might an intern build on a client project?",
+        answer:
+          "Interns help design and develop solutions for a client’s business needs. Examples include **prototypes, applications, bots, deep learning models and natural language processing tools**.",
+        page: 1,
+      },
+      {
+        question: "Which programming and cloud skills does the role mention?",
+        answer:
+          "- **Programming** — Java, C#, C++ and Python\n- **Frontend** — Angular or React\n- **Databases** — SQL\n- **Cloud platforms** — Microsoft, AWS and Google\n\nThe posting also mentions hands-on coding and exposure to test automation frameworks.",
+        page: 1,
+      },
     ],
   },
   {
@@ -74,6 +110,18 @@ export const examples = [
           "It helps employees find an existing company answer and judge **whether they can trust it**. The assistant compares evidence, flags outdated or conflicting information and identifies what still needs verification before communicating a decision.",
         page: 1,
       },
+      {
+        question: "How should the assistant decide whether a source applies?",
+        answer:
+          "Check **who issued the source**, whether it covers the specific customer, geography and product, and how current it is. Look for contradictions and gaps before giving a recommendation, and explain any conditions that still need verification.",
+        page: 2,
+      },
+      {
+        question: "Can every customer use the 30-day claim window?",
+        answer:
+          "**No.** The CFO approved a 30-day exception for **Zenith Retail only**. The general policy lists seven calendar days, and a later operations message suggests ten days for enterprise customers. Verify the customer’s identity and applicable agreement before promising a deadline.",
+        page: 3,
+      },
     ],
   },
   {
@@ -91,6 +139,18 @@ export const examples = [
         question: "Which use cases connect to authentication?",
         answer:
           "The diagram connects the **Authentication** service directly to **View Items** and **Checkout**. It shows the Identity Provider as a separate actor.",
+        page: 1,
+      },
+      {
+        question: "Which payment services connect to Checkout?",
+        answer:
+          "**Credit Payment Service** and **PayPal** both connect directly to Checkout. The diagram leaves the choice of payment method and the sequence of steps unspecified.",
+        page: 1,
+      },
+      {
+        question: "What can a Web Customer do directly?",
+        answer:
+          "The **Web Customer** actor connects directly to two use cases, **View Items** and **Make Purchase**. The diagram shows registration and checkout separately under the two customer types.",
         page: 1,
       },
     ],

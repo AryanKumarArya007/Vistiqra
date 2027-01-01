@@ -157,6 +157,7 @@ function Preview({
 
 export default function Demo() {
   const [messages, setMessages] = useState<Message[]>([]),
+    [showingExample, setShowingExample] = useState(false),
     [draft, setDraft] = useState(""),
     [pending, setPending] = useState(""),
     [warming, setWarming] = useState(false),
@@ -171,6 +172,7 @@ export default function Demo() {
     bottom = useRef<HTMLDivElement>(null);
   function reset() {
     current.current?.abort();
+    setShowingExample(false);
     setMessages([]);
     setPending("");
     setDraft("");
@@ -205,7 +207,15 @@ export default function Demo() {
     setSuggest(false);
     setError("");
     const question: Message = { role: "user", text: query };
+    const controller = new AbortController();
+    current.current = controller;
+    setPending(query);
     if (example) {
+      setShowingExample(true);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (controller.signal.aborted) return;
+      setShowingExample(false);
+      setPending("");
       setMessages([
         ...messages,
         question,
@@ -222,11 +232,8 @@ export default function Demo() {
       ]);
       return;
     }
-    const controller = new AbortController();
-    current.current = controller;
     setDraft("");
     setWarming(false);
-    setPending(query);
     try {
       const history = messages
         .slice(-10)
@@ -375,7 +382,7 @@ export default function Demo() {
                 {error}
               </div>
             )}
-            {pending && (
+            {pending && !showingExample && (
               <ProcessingStatus
                 stage={warming ? "Opening demo" : "Searching demo"}
               />
