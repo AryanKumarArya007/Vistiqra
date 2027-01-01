@@ -45,6 +45,14 @@ export function Answer({
                     <a
                       className="answer-ref"
                       href={`#${id}-${n}`}
+                      onClick={
+                        openSource && source.file
+                          ? (event) => {
+                              event.preventDefault();
+                              openSource(source.file, source.page);
+                            }
+                          : undefined
+                      }
                       title={label}
                       aria-label={`Source ${n}, ${label}`}
                     >
@@ -81,7 +89,8 @@ export function Answer({
                     onClick={() => openSource(file, page)}
                   >
                     {sourceName(file)}
-                    {file.endsWith(".pdf") && (
+                    {(/\.(pdf|pptx|xlsx|tiff?)$/i.test(file) ||
+                      sourceName(file) === file) && (
                       <>
                         {" "}
                         · <em>{page}</em>

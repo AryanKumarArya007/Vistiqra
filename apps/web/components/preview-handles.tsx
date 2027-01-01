@@ -6,6 +6,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
+import "./preview.css";
 import { GripVertical, Maximize2, Minimize2, RotateCcw, X } from "lucide-react";
 import { adjustBox, edges, type Box, type Handle } from "./preview-geometry";
 

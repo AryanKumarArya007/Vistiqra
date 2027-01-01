@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { Answer } from "@/components/answer";
+import { AttachmentPreview } from "@/components/attachment-preview";
 import { ProcessingStatus } from "@/components/processing-status";
 import { Landscape, Brand } from "@/components/landscape";
 import { Account, type Session } from "@/components/account";
@@ -51,6 +52,24 @@ export default function Workspace() {
     input = useRef<HTMLInputElement>(null),
     once = useRef(false);
   const files = chat?.files || [];
+  const [preview, setPreview] = useState<{
+    digest: string;
+    page: number;
+  } | null>(null);
+  const previewFile = files.find((f) => f.digest === preview?.digest);
+  function openSource(name: string, label: string, index: number) {
+    const file = files.find((f) => f.name === name);
+    if (!file || (file.fromMessage ?? 0) > index) {
+      report("This source is no longer attached to the chat.");
+      return;
+    }
+    const page = Number(label.match(/\d+/)?.[0] ?? 1);
+    if (page < 1 || (page > file.pages && !/\.csv$/i.test(name))) {
+      report("The cited page is unavailable in this file.");
+      return;
+    }
+    setPreview({ digest: file.digest, page });
+  }
   const job = useRef<{ key: string; done: Promise<boolean> } | null>(null);
   function cancelPreparation() {
     job.current = null;
@@ -92,6 +111,11 @@ export default function Workspace() {
     return task.done;
   }
   function select(c: Chat | null) {
+    setPreview((prev) =>
+      c?.id === chat?.id && c?.files.some((f) => f.digest === prev?.digest)
+        ? prev
+        : null,
+    );
     if (job.current && (!c || job.current.key !== fileKey(c)))
       cancelPreparation();
     change(c);
@@ -398,32 +422,52 @@ export default function Workspace() {
         </header>
         <div
           className={
-            "thread " + (!chat?.messages.length && !pending ? "empty" : "")
+            "thread " +
+            (!chat?.messages.length && !pending && !previewFile ? "empty" : "")
           }
         >
+          {chat && previewFile && preview && (
+            <AttachmentPreview
+              key={chat.id + previewFile.digest}
+              id={chat.id}
+              file={previewFile}
+              page={preview.page}
+              go={(page) => setPreview({ ...preview, page })}
+              close={() => setPreview(null)}
+            />
+          )}
           {!chat?.messages.length && !pending ? (
-            <div className="welcome">
-              <Layers size={32} strokeWidth={1.3} />
-              <h1>
-                {files.length
-                  ? "What would you like to know?"
-                  : "Ask your documents"}
-              </h1>
-              <p>
-                {files.length
-                  ? progress
-                    ? "You can ask now. We’ll answer as soon as your files are ready."
-                    : chat && readyKey === fileKey(chat)
-                      ? "All set! Your files are ready to search."
-                      : "Ask a question across the files below."
-                  : "Drop files here or add them below to start a conversation."}
-              </p>
-            </div>
+            !previewFile && (
+              <div className="welcome">
+                <Layers size={32} strokeWidth={1.3} />
+                <h1>
+                  {files.length
+                    ? "What would you like to know?"
+                    : "Ask your documents"}
+                </h1>
+                <p>
+                  {files.length
+                    ? progress
+                      ? "You can ask now. We’ll answer as soon as your files are ready."
+                      : chat && readyKey === fileKey(chat)
+                        ? "All set! Your files are ready to search."
+                        : "Ask a question across the files below."
+                    : "Drop files here or add them below to start a conversation."}
+                </p>
+              </div>
+            )
           ) : (
             <div className="messages">
               {chat?.messages.map((m, i) => (
                 <article className={m.role} key={i}>
-                  {m.role === "assistant" ? <Answer text={m.text} /> : m.text}
+                  {m.role === "assistant" ? (
+                    <Answer
+                      text={m.text}
+                      openSource={(file, page) => openSource(file, page, i)}
+                    />
+                  ) : (
+                    m.text
+                  )}
                 </article>
               ))}
               {pending && <article className="user">{pending}</article>}
@@ -447,8 +491,16 @@ export default function Workspace() {
                 <div className="attachments">
                   {files.map((f) => (
                     <div key={f.name} title={f.name}>
-                      <FileText size={16} />
-                      <span>{f.name}</span>
+                      <button
+                        className="attachment-open"
+                        aria-label={`Preview ${f.name}`}
+                        onClick={() =>
+                          setPreview({ digest: f.digest, page: 1 })
+                        }
+                      >
+                        <FileText size={16} />
+                        <span>{f.name}</span>
+                      </button>
                       <button
                         className="remove-file"
                         title="Remove from chat"

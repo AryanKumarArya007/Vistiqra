@@ -524,3 +524,55 @@ textarea {
     max-width: 320px;
   }
 }
+
+.attachment-open {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+  padding-block: 6px;
+}
+.attachment-open:hover {
+  color: #e4bf99;
+}
+.thread:has(.preview) .dock {
+  flex-shrink: 0;
+}
+.page-image,
+.page-text {
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  min-height: 0;
+}
+.page-image img {
+  max-width: none;
+  height: auto;
+  margin-inline: auto;
+}
+.page-text {
+  padding: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.page-tools {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: #e4bf99;
+}
+.page-tools button {
+  padding: 6px;
+  border-radius: 7px;
+}
+.page-tools button:hover {
+  background: #ffffff13;
+}
+.page-tools button:disabled {
+  opacity: 0.4;
+}

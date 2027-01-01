@@ -13,7 +13,7 @@ import {
   Files,
   Lightbulb,
 } from "lucide-react";
-import { PreviewWindow } from "./preview-handles";
+import { PreviewWindow } from "@/components/preview-handles";
 import { Answer } from "@/components/answer";
 import { ProcessingStatus } from "@/components/processing-status";
 import { Brand, Landscape } from "@/components/landscape";

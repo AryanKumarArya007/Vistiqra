@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adjustBox, edges } from "../app/demo/preview-geometry.ts";
+import { adjustBox, edges } from "../components/preview-geometry.ts";
 const start = { left: 300, top: 100, width: 480, height: 400 };
 test("dragging can cross the chat column and reach both viewport edges", () => {
   assert.deepEqual(adjustBox(start, "move", -500, 900, 1280, 720), {
