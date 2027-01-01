@@ -14,6 +14,7 @@ from .search import lexical_index, search
 from .tables import table_documents
 from .vectors import dense_index
 from .listed_table import listed_table
+from .csv_lookup import csv_answer
 from .sections import Sections
 from .catalog import catalog, match_tables, previous_table
 from .ranking import reranker
@@ -71,7 +72,7 @@ class KnowledgeBase:
         table_documents.clear()
 
     def ask(self, query, history):
-        table = listed_table(query, self.chunks)
+        table = csv_answer(query, self.tables) or listed_table(query, self.chunks)
         if table:
             return {"text": table, "raw": table}
         messages = [
