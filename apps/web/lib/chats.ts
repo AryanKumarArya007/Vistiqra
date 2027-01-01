@@ -148,15 +148,24 @@ export async function python(op: string, id: string, body: object = {}) {
     throw new Problem(
       data?.detail === "Not Found"
         ? "Restart the Python backend to load the latest document service."
-        : data?.detail || "The document service is starting. Retry in a moment.",
+        : data?.detail ||
+            "The document service is starting. Retry in a moment.",
       503,
     );
   return data;
 }
 export async function purge(id: ObjectId) {
+  // Never send a purge command for a live chat.
+  const marked = { _id: id, removing: true };
+  if (!(await chats().findOne(marked, { projection: { _id: 1 } }))) return;
   const result = await python("remove", String(id));
   if (!result.removed) throw new Problem("Retry chat cleanup.", 503);
-  await chats().deleteOne({ _id: id, removing: true });
+  const removed = await chats().deleteOne(marked);
+  if (
+    !removed.deletedCount &&
+    (await chats().findOne(marked, { projection: { _id: 1 } }))
+  )
+    throw new Problem("Retry chat cleanup.", 503);
 }
 
 export async function finishRemoval(chat: Chat & { _id: ObjectId }) {

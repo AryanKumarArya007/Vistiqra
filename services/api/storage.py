@@ -53,22 +53,32 @@ def remove_objects(chat, digest, versions):
             hub.batch_bucket_files(BUCKET, delete=existing)
 
 
+def _chat_objects(chat):
+    prefix = chat + "/"
+    try:
+        return [
+            item.path
+            for item in hub.list_bucket_tree(BUCKET, prefix=prefix, recursive=True)
+            if hasattr(item, "size") and item.path.startswith(prefix)
+        ]
+    except Exception as exc:
+        if getattr(getattr(exc, "response", None), "status_code", None) != 404:
+            raise
+        return []
+
+
 def erase(chat):
-    if BUCKET:
-        try:
-            paths = [
-                item.path
-                for item in hub.list_bucket_tree(
-                    BUCKET, prefix=chat + "/", recursive=True
-                )
-                if hasattr(item, "size")
-            ]
-        except Exception as exc:
-            if getattr(getattr(exc, "response", None), "status_code", None) != 404:
-                raise
-            paths = []
-        if paths:
-            hub.batch_bucket_files(BUCKET, delete=paths)
+    if not re.fullmatch("[a-f0-9]{24}", chat):
+        raise ValueError("Invalid chat identifier")
+    # Clear the entire local tree, including all index versions and shared vectors.
     path = ROOT / chat
     if path.is_dir():
         shutil.rmtree(path)
+    if path.exists():
+        raise OSError("Chat directory still exists")
+    if BUCKET:
+        paths = _chat_objects(chat)
+        if paths:
+            hub.batch_bucket_files(BUCKET, delete=paths)
+            if _chat_objects(chat):
+                raise OSError("Remote chat cleanup is pending")

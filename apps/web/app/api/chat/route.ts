@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { cookies } from "next/headers";
 import { ObjectId } from "mongodb";
 import { createHash, randomBytes } from "node:crypto";
@@ -31,8 +32,18 @@ export async function POST(request: Request) {
           new URL(process.env.BETTER_AUTH_URL || request.url).origin)
     )
       throw new Problem("Invalid request origin.", 403);
-    const { op, id, name, query, digest, receipt, size, page, original } =
-      await request.json();
+    const {
+      op,
+      id,
+      name,
+      query,
+      digest,
+      digests,
+      receipt,
+      size,
+      page,
+      original,
+    } = await request.json();
     const config = { google, emailReady, configured: configured() };
     if (!configured()) {
       if (op === "init") return json({ ...config, user: null, recent: [] });
@@ -64,6 +75,27 @@ export async function POST(request: Request) {
     await indexes();
     const collection = chats();
     if (op === "init") {
+      // Local installs may have no cleanup cron. Retry only this visitor's purges.
+      after(async () => {
+        try {
+          const pending = await collection
+            .find(
+              { owner: { $in: [owner, guest] }, removing: true },
+              { projection: { _id: 1 } },
+            )
+            .limit(10)
+            .toArray();
+          for (const row of pending) {
+            try {
+              await purge(row._id);
+            } catch {
+              /* Still marked for retry. */
+            }
+          }
+        } catch {
+          /* The next visit or scheduled cleanup can retry. */
+        }
+      });
       const recent = user
         ? await collection
             .find(
@@ -194,7 +226,17 @@ export async function POST(request: Request) {
       case "delete": {
         const removed = await collection.updateOne(
           { ...access, owner: chat.owner },
-          { $set: { removing: true }, $unset: { slot: 1 } },
+          {
+            // Redact the transcript immediately even when the storage service is down.
+            $set: {
+              removing: true,
+              messages: [],
+              files: [],
+              title: "",
+              indexed: false,
+            },
+            $unset: { slot: 1, pendingRemoval: 1, historyStart: 1 },
+          },
         );
         if (!removed.modifiedCount)
           throw new Problem("Chat changed. Reload to continue.", 409);
@@ -296,6 +338,16 @@ export async function POST(request: Request) {
         return json(result, { status: result.pending ? 202 : 200 });
       }
       case "ask": {
+        if (
+          digests !== undefined &&
+          (!Array.isArray(digests) ||
+            digests.length !== chat.files.length ||
+            chat.files.some((f, i) => f.digest !== digests[i]))
+        )
+          throw new Problem(
+            "Files changed while your question was waiting. Reopen this chat and review the files before sending.",
+            409,
+          );
         if (
           typeof query !== "string" ||
           !query.trim() ||
