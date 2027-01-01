@@ -13,44 +13,40 @@ const labels: Record<string, string> = {
     "Organizing passages so you can find answers quickly…",
   Chunking: "Chunking your files into searchable passages…",
   Embedding: "Creating embeddings to match questions with relevant passages…",
-  "Opening demo":
-    "Getting live answers ready. Your demo files are already indexed.",
+  "Opening demo": "Getting live answers ready…",
   "Searching demo": "Looking through the demo files for evidence…",
   Answering: "Finding relevant passages and preparing your answer…",
 };
 
-export function ProcessingStatus({
-  stage,
-  elapsed,
-}: {
-  stage: string;
-  elapsed?: number;
-}) {
-  const [seconds, setSeconds] = useState(0);
-  useEffect(() => {
-    if (elapsed !== undefined) return;
-    const start = Date.now();
-    const timer = setInterval(
-      () => setSeconds(Math.floor((Date.now() - start) / 1000)),
-      1000,
-    );
-    return () => clearInterval(timer);
-  }, [elapsed]);
-  const duration = elapsed ?? seconds;
+export function ProcessingStatus({ stage }: { stage: string }) {
+  const [delay, setDelay] = useState("");
   const answering = ["Searching demo", "Opening demo", "Answering"].includes(
     stage,
   );
+  useEffect(() => {
+    if (!answering) return;
+    const first = setTimeout(
+      () => setDelay("Getting your answer ready. This may take a moment…"),
+      9000,
+    );
+    const second = setTimeout(
+      () =>
+        setDelay(
+          "Still working on your answer. You can keep reading while you wait.",
+        ),
+      25000,
+    );
+    return () => {
+      clearTimeout(first);
+      clearTimeout(second);
+    };
+  }, [answering]);
   const description = stage.startsWith("Processed ")
     ? "Reading pages and checking visual details…"
     : stage.startsWith("Reading file ")
       ? "Getting your files ready…"
       : null;
-  const label =
-    answering && seconds >= 9
-      ? seconds >= 25
-        ? "Still working on your answer. You can keep reading while you wait."
-        : "Getting your answer ready. This may take a moment…"
-      : description || labels[stage] || stage;
+  const label = delay || description || labels[stage] || stage;
   return (
     <div className="progress">
       <LoaderCircle className="animate-spin shrink-0" size={16} />
@@ -58,11 +54,6 @@ export function ProcessingStatus({
         {label}
         {description && <span className="block text-xs mt-1">{stage}</span>}
       </span>
-      {duration > 0 && (
-        <time aria-hidden="true">
-          {Math.floor(duration / 60)}:{String(duration % 60).padStart(2, "0")}
-        </time>
-      )}
     </div>
   );
 }

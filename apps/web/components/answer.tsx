@@ -7,8 +7,10 @@ import { formatAnswer } from "@/lib/answer";
 export function Answer({
   text,
   openSource,
+  sourceName = (file) => file,
 }: {
   text: string;
+  sourceName?: (file: string) => string;
   openSource?: (file: string, page: string) => void;
 }) {
   const id = useId();
@@ -35,7 +37,7 @@ export function Answer({
               const n = Number(href?.match(/^#vistiqra-ref-(\d+)$/)?.[1]);
               const source = sources[n - 1];
               if (source) {
-                const label = [source.file, source.page]
+                const label = [sourceName(source.file), source.page]
                   .filter(Boolean)
                   .join(" · ");
                 return (
@@ -78,7 +80,7 @@ export function Answer({
                     className="source-link"
                     onClick={() => openSource(file, page)}
                   >
-                    {file}
+                    {sourceName(file)}
                     {file.endsWith(".pdf") && (
                       <>
                         {" "}

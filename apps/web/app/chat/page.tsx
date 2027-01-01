@@ -35,10 +35,7 @@ export default function Workspace() {
     [query, write] = useState(""),
     [busy, status] = useState("Connecting…"),
     [error, report] = useState(""),
-    [progress, setProgress] = useState<{
-      stage: string;
-      elapsed: number;
-    } | null>(null),
+    [progress, setProgress] = useState(""),
     [pending, asking] = useState("");
   const [side, toggle] = useState(true),
     [modal, show] = useState(false),
@@ -52,7 +49,7 @@ export default function Workspace() {
   const job = useRef<{ key: string; done: Promise<boolean> } | null>(null);
   function cancelPreparation() {
     job.current = null;
-    setProgress(null);
+    setProgress("");
   }
   useEffect(
     () => () => {
@@ -65,12 +62,8 @@ export default function Workspace() {
     if (job.current?.key === key) return job.current.done;
     const task = { key, done: Promise.resolve(false) };
     job.current = task;
-    setProgress({
-      stage: "Getting your documents ready. This may take a moment…",
-      elapsed: 0,
-    });
+    setProgress("Getting your documents ready. This may take a moment…");
     task.done = (async () => {
-      const start = Date.now();
       try {
         while (job.current === task) {
           const result = await action("prepare", { id: c.id });
@@ -80,11 +73,7 @@ export default function Workspace() {
             return true;
           }
           if (!result.pending) throw Error("Could not prepare documents.");
-          const elapsed = Math.floor((Date.now() - start) / 1000);
-          setProgress({
-            stage: result.progress || "Getting your documents ready…",
-            elapsed,
-          });
+          setProgress(result.progress || "Getting your documents ready…");
           await new Promise((resolve) => setTimeout(resolve, 3500));
         }
       } catch (e) {
@@ -430,8 +419,7 @@ export default function Workspace() {
             {(busy || progress) && (
               <ProcessingStatus
                 key={progress ? "preparing" : busy}
-                stage={progress?.stage || busy}
-                elapsed={progress?.elapsed}
+                stage={progress || busy}
               />
             )}
             <div className="composer">

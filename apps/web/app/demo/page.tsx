@@ -12,6 +12,7 @@ import {
   Files,
   Lightbulb,
 } from "lucide-react";
+import { PreviewHandles } from "./preview-handles";
 import { Answer } from "@/components/answer";
 import { ProcessingStatus } from "@/components/processing-status";
 import { Brand, Landscape } from "@/components/landscape";
@@ -73,6 +74,7 @@ function Preview({
   }, [url, csv]);
   return (
     <section className="preview" aria-label={source.title}>
+      <PreviewHandles />
       <div className="row">
         <strong>{source.title}</strong>
         <a
@@ -343,10 +345,7 @@ export default function Demo() {
               <div className="welcome">
                 <Layers size={27} />
                 <h1>Explore the demo</h1>
-                <p>
-                  Five files are ready to search. Pick a question or write your
-                  own.
-                </p>
+                <p>Choose a file or try a suggested question.</p>
               </div>
             ) : (
               <>
@@ -355,7 +354,13 @@ export default function Demo() {
                     {m.role === "user" ? (
                       m.text
                     ) : (
-                      <Answer text={m.text} openSource={openSource} />
+                      <Answer
+                        text={m.text}
+                        openSource={openSource}
+                        sourceName={(file) =>
+                          examples.find((s) => s.file === file)?.title ?? file
+                        }
+                      />
                     )}
                   </article>
                 ))}
@@ -375,7 +380,6 @@ export default function Demo() {
                 stage={warming ? "Opening demo" : "Searching demo"}
               />
             )}
-            <div className="prompt-hint">You can ask your own question</div>
             <div className="composer">
               <textarea
                 aria-label="Question"
@@ -396,7 +400,6 @@ export default function Demo() {
                 }}
               />
               <div className="row">
-                <span className="ready">5 files indexed</span>
                 <button
                   className="save question-toggle"
                   aria-expanded={suggest}

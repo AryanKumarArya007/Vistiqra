@@ -111,11 +111,7 @@
   background: #362e27;
   border-color: #e4bf995e;
 }
-.prompt-hint {
-  font-size: 14px;
-  color: #edcfb0;
-  margin: 0 0 10px 9px;
-}
+
 .demo .composer {
   padding: 12px 16px;
 }
@@ -123,20 +119,67 @@
   min-height: 36px;
   margin: 0;
 }
-.ready {
-  font-size: 12px;
-  color: var(--muted);
+.demo .send {
+  margin-left: auto;
 }
-.ready:before {
+.demo .dock {
+  flex-shrink: 0;
+}
+.demo .preview + .messages:not(.intro) {
+  min-height: min(110px, 18dvh);
+}
+.resize-edge {
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+  user-select: none;
+  display: grid;
+  place-items: center;
+}
+.resize-edge:after {
   content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  background: #aecfa6;
-  border-radius: 50%;
-  margin: 0 7px 1px;
+  border-radius: 8px;
+  background: #ffffff33;
+  width: 34px;
+  height: 3px;
 }
-
+.resize-edge:hover:after,
+.resize-edge:focus-visible:after,
+.resize-edge:active:after {
+  background: #e4bf99;
+}
+.resize-edge.left,
+.resize-edge.right {
+  inset-block: 16px;
+  width: 10px;
+  cursor: ew-resize;
+}
+.resize-edge.left:after,
+.resize-edge.right:after {
+  width: 3px;
+  height: 34px;
+}
+.resize-edge.top,
+.resize-edge.bottom {
+  inset-inline: 16px;
+  height: 9px;
+  cursor: ns-resize;
+}
+.resize-edge.left {
+  left: 0;
+}
+.resize-edge.right {
+  right: 0;
+}
+.resize-edge.top {
+  top: 0;
+}
+.resize-edge.bottom {
+  bottom: 0;
+}
+.preview:has(.resize-edge:active) iframe {
+  pointer-events: none;
+}
 .source-link {
   text-align: left;
   overflow-wrap: anywhere;
@@ -145,6 +188,8 @@
   text-decoration: underline;
 }
 .preview {
+  position: relative;
+  max-width: 100%;
   width: 94%;
   flex: 1.45 1 0;
   min-height: 0;
@@ -225,8 +270,7 @@
     width: min(350px, 92vw);
     background: #151311;
   }
-  .demo .questions:not(.visible),
-  .demo .ready {
+  .demo .questions:not(.visible) {
     display: none;
   }
   .demo .question-toggle {
@@ -288,7 +332,7 @@
     min-height: 160px;
     padding: 3px 8px 6px;
   }
-  .preview + .messages {
+  .demo .preview + .messages:not(.intro) {
     min-height: 72px;
   }
   .demo .dock {
@@ -306,7 +350,6 @@
     display: flex;
     gap: 6px;
   }
-  .demo .ready,
   .demo .note {
     display: none;
   }
