@@ -21,7 +21,7 @@ import { AttachmentPreview } from "@/components/attachment-preview";
 import { ProcessingStatus } from "@/components/processing-status";
 import { Landscape, Brand } from "@/components/landscape";
 import { Account, type Session } from "@/components/account";
-import { action, attach, type Chat } from "@/lib/client";
+import { action, attach, answerWhenReady, type Chat } from "@/lib/client";
 import "./chat.css";
 
 function fileKey(chat: Chat) {
@@ -53,6 +53,12 @@ export default function Workspace() {
     input = useRef<HTMLInputElement>(null),
     once = useRef(false);
   const files = chat?.files || [];
+  const uploading =
+    busy.startsWith("Uploading ") || busy.startsWith("Making room");
+  const queued = useRef("");
+  const drafts = useRef(new Map<string, string>());
+  const waiting = !!pending && (uploading || busy === "Waiting for documents");
+  const canSend = !pending && (!busy || uploading);
   const [preview, setPreview] = useState<{
     digest: string;
     page: number;
@@ -104,7 +110,9 @@ export default function Workspace() {
           }
           if (!result.pending) throw Error("Could not prepare documents.");
           setProgress(result.progress || "Getting your documents ready…");
-          await new Promise((resolve) => setTimeout(resolve, 3500));
+          const delay =
+            result.progress === "Waiting for vision capacity" ? 3500 : 1500;
+          await new Promise((resolve) => setTimeout(resolve, delay));
         }
       } catch (e) {
         if (job.current === task)
@@ -151,7 +159,7 @@ export default function Workspace() {
     } finally {
       if (current()) {
         status("");
-        asking("");
+        if (!queued.current) asking("");
       }
     }
   }
@@ -227,6 +235,8 @@ export default function Workspace() {
   function open(id?: string) {
     if (id && deleting.current.has(id)) return;
     if (innerWidth < 780) toggle(false);
+    if (chat && waiting) drafts.current.set(chat.id, pending);
+    queued.current = "";
     cancelPreparation();
     setPreview(null);
     write("");
@@ -234,7 +244,13 @@ export default function Workspace() {
     status(id ? "Opening chat…" : "");
     run(async (current) => {
       const next = id ? await action("open", { id }) : null;
-      if (current()) select(next);
+      if (current()) {
+        select(next);
+        if (id) {
+          write(drafts.current.get(id) ?? "");
+          drafts.current.delete(id);
+        }
+      }
     });
   }
   async function upload(list: FileList | null) {
@@ -257,9 +273,24 @@ export default function Workspace() {
       }
       if (current()) report(errors.join(" • "));
       if (current() && c.files.length > files.length) void prepare(c);
+      if (current() && errors.length && queued.current) {
+        write(queued.current);
+        queued.current = "";
+        asking("");
+      }
       await refresh();
     });
   }
+  // A send during upload belongs to this batch. Wait for every receipt.
+  useEffect(() => {
+    if (busy || !queued.current) return;
+    const text = queued.current;
+    queued.current = "";
+    if (error || !chat?.files.length) {
+      write(text);
+      asking("");
+    } else sendQuestion(chat, text);
+  }, [busy, chat, error]);
   function detach(file: Chat["files"][number]) {
     if (!chat || busy) return;
     cancelPreparation();
@@ -285,32 +316,57 @@ export default function Workspace() {
     });
   }
   function ask() {
-    if (busy || !query.trim()) return;
+    const text = query.trim();
+    if (!canSend || !text || queued.current) return;
+    if (uploading) {
+      queued.current = text;
+      asking(text);
+      write("");
+      return;
+    }
     if (!chat || !files.length) {
       input.current?.click();
       return;
     }
-    const text = query.trim();
+    sendQuestion(chat, text);
+  }
+  function cancelQuestion() {
+    if (!waiting) return;
+    queued.current = "";
+    if (!uploading) {
+      ++operation.current;
+      status("");
+    }
+    write(pending);
+    asking("");
+  }
+  function sendQuestion(target: Chat, text: string) {
     asking(text);
     write("");
-    status("Preparing documents and searching…");
     run(async (current) => {
+      let result: Chat | undefined;
       try {
-        while (current() && (await prepare(chat))) {
-          if (!current()) return;
-          status("Answering");
-          const result = await action("ask", { query: text, id: chat.id });
-          if (!current()) return;
-          if (!result.pending) {
-            select(result);
-            await refresh();
-            return;
-          }
-        }
-        if (current()) write(text);
-      } catch (e) {
-        if (current()) write(text);
-        throw e;
+        result = await answerWhenReady(
+          current,
+          () => {
+            status("Waiting for documents");
+            return prepare(target);
+          },
+          () => {
+            status("Answering");
+            return action("ask", {
+              query: text,
+              id: target.id,
+              digests: target.files.map((f) => f.digest),
+            });
+          },
+        );
+      } finally {
+        if (current() && !result) write(text);
+      }
+      if (result && current()) {
+        select(result);
+        await refresh();
       }
     });
   }
@@ -323,7 +379,9 @@ export default function Workspace() {
     )
       return;
     deleting.current.add(id);
+    drafts.current.delete(id);
     if (id === chat?.id) {
+      queued.current = "";
       ++operation.current;
       cancelPreparation();
       asking("");
@@ -560,6 +618,16 @@ export default function Workspace() {
                 {error}
               </div>
             )}
+            {waiting && (
+              <div className="queued-question" role="status">
+                <span>
+                  Question queued. We’ll answer when your files are ready.
+                </span>
+                <button type="button" onClick={cancelQuestion}>
+                  Cancel
+                </button>
+              </div>
+            )}
             {(busy || progress) && (
               <ProcessingStatus
                 key={progress ? "preparing" : busy}
@@ -598,7 +666,14 @@ export default function Workspace() {
                 rows={2}
                 aria-label="Question"
                 maxLength={3000}
-                placeholder="Ask anything about your files…"
+                readOnly={!!pending}
+                placeholder={
+                  waiting
+                    ? "Waiting for your documents…"
+                    : pending
+                      ? "Preparing your answer…"
+                      : "Ask anything about your files…"
+                }
                 value={query}
                 onChange={(e) => write(e.target.value)}
                 onKeyDown={(e) => {
@@ -631,7 +706,7 @@ export default function Workspace() {
                 </button>
                 <button
                   className="send"
-                  disabled={!!busy || !query.trim()}
+                  disabled={!canSend || !query.trim()}
                   title="Send question"
                   onClick={ask}
                 >

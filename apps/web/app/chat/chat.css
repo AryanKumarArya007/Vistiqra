@@ -587,3 +587,23 @@ textarea {
 .page-tools button:disabled {
   opacity: 0.4;
 }
+
+.queued-question {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 12px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #ebc59f;
+}
+.queued-question button {
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  color: #eee6df;
+}
+.queued-question button:hover {
+  background: #ffffff12;
+}

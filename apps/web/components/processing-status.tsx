@@ -3,6 +3,9 @@ import { LoaderCircle } from "lucide-react";
 
 const labels: Record<string, string> = {
   "Loading models": "Warming up the AI models. This can take a moment…",
+  "Waiting for documents": "Checking your documents…",
+  "Classifying visual content": "Checking the layout and visual content…",
+  "Analyzing visual details": "Reading labels, connections and visual details…",
   "Reading documents": "Getting your files ready to read…",
   "Opening chat index": "Opening your searchable documents…",
   "Waiting for the document worker":

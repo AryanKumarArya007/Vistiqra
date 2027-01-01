@@ -55,3 +55,18 @@ export async function attach(file: File, id: string) {
     );
   return action("attach", { id, receipt: payload.receipt });
 }
+
+// Reuse the upload's preparation promise. A worker switch can also return
+// pending between the ready check and the request, before any turn is saved.
+export async function answerWhenReady(
+  current: () => boolean,
+  prepare: () => Promise<boolean>,
+  submit: () => Promise<Chat | { pending: true }>,
+) {
+  while (current()) {
+    if (!(await prepare()) || !current()) return;
+    const result = await submit();
+    if (!current()) return;
+    if (!("pending" in result)) return result;
+  }
+}
