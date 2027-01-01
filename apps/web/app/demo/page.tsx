@@ -13,7 +13,7 @@ import {
   Files,
   Lightbulb,
 } from "lucide-react";
-import { PreviewHandles } from "./preview-handles";
+import { PreviewWindow } from "./preview-handles";
 import { Answer } from "@/components/answer";
 import { ProcessingStatus } from "@/components/processing-status";
 import { Brand, Landscape } from "@/components/landscape";
@@ -74,21 +74,22 @@ function Preview({
     return () => controller.abort();
   }, [url, csv]);
   return (
-    <section className="preview" aria-label={source.title}>
-      <PreviewHandles />
-      <div className="row">
-        <strong>{source.title}</strong>
+    <PreviewWindow
+      title={source.title}
+      close={close}
+      link={
         <a
           href={source.file.endsWith(".pdf") ? url + "#page=" + page : url}
+          aria-label={csv ? "Download CSV" : "Open original"}
+          title={csv ? "Download CSV" : "Open original"}
           target="_blank"
           rel="noopener noreferrer"
         >
-          {csv ? "Download CSV" : "Open original"} <ArrowUpRight size={15} />
+          <span>{csv ? "Download CSV" : "Open original"}</span>{" "}
+          <ArrowUpRight size={15} />
         </a>
-        <button className="icon" aria-label="Close preview" onClick={close}>
-          <X />
-        </button>
-      </div>
+      }
+    >
       {!csv && opening && (
         <div role="status" className="note">
           Opening the preview. You can already ask a question below.
@@ -152,7 +153,7 @@ function Preview({
           onError={() => setOpening(false)}
         />
       )}
-    </section>
+    </PreviewWindow>
   );
 }
 
