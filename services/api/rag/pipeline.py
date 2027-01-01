@@ -39,7 +39,9 @@ class KnowledgeBase:
         else:
             from .loaders import load_folder
 
-            self.chunks = prepare(load_folder(folder, strict=bool(snapshot)))
+            documents = load_folder(folder, strict=bool(snapshot))
+            report("Chunking")
+            self.chunks = prepare(documents)
         if not self.chunks:
             raise ValueError("No readable content found")
         if not demo and snapshot and not snapshot.exists():

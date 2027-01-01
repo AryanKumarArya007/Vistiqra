@@ -10,10 +10,10 @@ import {
   RefreshCcw,
   X,
   Files,
-  LoaderCircle,
   Lightbulb,
 } from "lucide-react";
 import { Answer } from "@/components/answer";
+import { ProcessingStatus } from "@/components/processing-status";
 import { Brand, Landscape } from "@/components/landscape";
 import { examples, fileURL } from "./examples";
 import "../chat/chat.css";
@@ -44,13 +44,12 @@ function Preview({
   page: number;
   close: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [rows, setRows] = useState<string[][]>([]);
   const [filter, setFilter] = useState("");
+  const [opening, setOpening] = useState(true);
   const url = fileURL(source.file);
   const csv = source.file.endsWith(".csv");
   useEffect(() => {
-    dialog.current?.showModal();
     if (!csv) return;
     const controller = new AbortController();
     // The bundled sample contains only unquoted, comma-separated fields.
@@ -73,12 +72,7 @@ function Preview({
     return () => controller.abort();
   }, [url, csv]);
   return (
-    <dialog
-      ref={dialog}
-      onClose={close}
-      className="preview"
-      aria-label={source.title}
-    >
+    <section className="preview" aria-label={source.title}>
       <div className="row">
         <strong>{source.title}</strong>
         <a
@@ -92,6 +86,11 @@ function Preview({
           <X />
         </button>
       </div>
+      {!csv && opening && (
+        <div role="status" className="note">
+          Opening the preview. You can already ask a question below.
+        </div>
+      )}
       {csv ? (
         <>
           <input
@@ -103,7 +102,7 @@ function Preview({
           />
           <div className="csv-wrap">
             {!rows.length ? (
-              "Loading…"
+              "Getting the spreadsheet ready…"
             ) : !rows[0].length ? (
               "Could not preview this file."
             ) : (
@@ -137,11 +136,20 @@ function Preview({
           </div>
         </>
       ) : source.file.endsWith(".pdf") ? (
-        <iframe title={source.title} src={url + "#page=" + page} />
+        <iframe
+          title={source.title}
+          src={url + "#page=" + page}
+          onLoad={() => setOpening(false)}
+        />
       ) : (
-        <img src={url} alt={source.title} />
+        <img
+          src={url}
+          alt={source.title}
+          onLoad={() => setOpening(false)}
+          onError={() => setOpening(false)}
+        />
       )}
-    </dialog>
+    </section>
   );
 }
 
@@ -149,6 +157,7 @@ export default function Demo() {
   const [messages, setMessages] = useState<Message[]>([]),
     [draft, setDraft] = useState(""),
     [pending, setPending] = useState(""),
+    [warming, setWarming] = useState(false),
     [error, setError] = useState(""),
     [suggest, setSuggest] = useState(false),
     [library, setLibrary] = useState(false);
@@ -165,7 +174,6 @@ export default function Demo() {
     setDraft("");
     setError("");
     setSuggest(false);
-    setPreview(null);
     setLibrary(false);
   }
   useEffect(() => {
@@ -180,7 +188,7 @@ export default function Demo() {
   }, []);
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end", behavior: "instant" });
-  }, [messages, pending]);
+  }, [messages, pending, preview]);
   function openSource(file: string, label: string) {
     const source = examples.find((s) => s.file === file);
     if (source)
@@ -194,7 +202,6 @@ export default function Demo() {
     if (!query || pending) return;
     setSuggest(false);
     setError("");
-    setDraft("");
     const question: Message = { role: "user", text: query };
     if (example) {
       setMessages([
@@ -215,6 +222,8 @@ export default function Demo() {
     }
     const controller = new AbortController();
     current.current = controller;
+    setDraft("");
+    setWarming(false);
     setPending(query);
     try {
       const history = messages
@@ -233,6 +242,7 @@ export default function Demo() {
         }
         if (!result.pending || Date.now() - start > 120000)
           throw Error("The demo is busy. Try a suggested question.");
+        if (!controller.signal.aborted) setWarming(true);
         await new Promise((resolve) => setTimeout(resolve, 1200));
       }
     } catch (e) {
@@ -278,7 +288,11 @@ export default function Demo() {
               <button
                 key={s.file}
                 title={s.file}
-                onClick={() => setPreview({ source: s, page: 1 })}
+                className={preview?.source === s ? "active" : ""}
+                onClick={() => {
+                  setLibrary(false);
+                  setPreview({ source: s, page: 1 });
+                }}
               >
                 <Icon />
                 <span>
@@ -317,12 +331,22 @@ export default function Demo() {
           </div>
         </header>
         <div className="thread">
+          {preview && (
+            <Preview
+              key={preview.source.file}
+              {...preview}
+              close={() => setPreview(null)}
+            />
+          )}
           <div className={"messages" + (empty ? " intro" : "")}>
             {empty ? (
               <div className="welcome">
                 <Layers size={27} />
                 <h1>Explore the demo</h1>
-                <p>Explore five files or choose a suggested question.</p>
+                <p>
+                  Five files are ready to search. Pick a question or write your
+                  own.
+                </p>
               </div>
             ) : (
               <>
@@ -347,10 +371,9 @@ export default function Demo() {
               </div>
             )}
             {pending && (
-              <div role="status" className="progress">
-                <LoaderCircle className="animate-spin" size={16} />
-                Searching the demo library…
-              </div>
+              <ProcessingStatus
+                stage={warming ? "Opening demo" : "Searching demo"}
+              />
             )}
             <div className="prompt-hint">You can ask your own question</div>
             <div className="composer">
@@ -446,7 +469,6 @@ export default function Demo() {
           ))}
         </div>
       </section>
-      {preview && <Preview {...preview} close={() => setPreview(null)} />}
     </main>
   );
 }

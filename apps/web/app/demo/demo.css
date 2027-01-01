@@ -145,24 +145,36 @@
   text-decoration: underline;
 }
 .preview {
-  margin: auto;
-  width: min(94vw, 1100px);
-  height: 88dvh;
+  width: 94%;
+  flex: 1.45 1 0;
+  min-height: 0;
+  overflow: hidden;
   border-radius: 20px;
   color: white;
   background: #201e1c;
   border: 1px solid var(--line);
-  padding: 18px;
-}
-.preview[open] {
+  padding: 8px 12px 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
 }
-.preview::backdrop {
-  background: #000b;
+.preview + .intro {
+  display: none;
+}
+.preview + .messages article {
+  margin-block: 12px;
+}
+.preview > .row {
+  flex-shrink: 0;
+  gap: 6px;
+}
+.preview strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .preview a {
+  flex-shrink: 0;
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -178,11 +190,12 @@
 }
 .preview input {
   border: 1px solid var(--line);
-  padding: 10px;
+  padding: 6px 10px;
   border-radius: 10px;
 }
 .csv-wrap {
   overflow: auto;
+  overscroll-behavior: contain;
   font-size: 13px;
 }
 .csv-wrap :is(td, th) {
@@ -267,6 +280,23 @@
   }
 }
 @media (max-height: 500px) {
+  .demo .thread:has(.preview) {
+    overflow-y: auto;
+    justify-content: flex-start;
+  }
+  .demo .preview {
+    min-height: 160px;
+    padding: 3px 8px 6px;
+  }
+  .preview + .messages {
+    min-height: 72px;
+  }
+  .demo .dock {
+    padding: 4px 0;
+  }
+  .demo .composer {
+    padding: 5px 10px;
+  }
   .demo .question-toggle.save {
     font-size: 0;
     padding: 8px;

@@ -10,12 +10,12 @@ import {
   Trash2,
   Pencil,
   UserRound,
-  LoaderCircle,
   Bookmark,
   Upload,
   Layers,
 } from "lucide-react";
 import { Answer } from "@/components/answer";
+import { ProcessingStatus } from "@/components/processing-status";
 import { Landscape, Brand } from "@/components/landscape";
 import { Account, type Session } from "@/components/account";
 import { action, attach, type Chat } from "@/lib/client";
@@ -31,10 +31,14 @@ export default function Workspace() {
     connecting: true,
   });
   const [chat, change] = useState<Chat | null>(null),
+    [readyKey, setReadyKey] = useState(""),
     [query, write] = useState(""),
     [busy, status] = useState("Connecting…"),
     [error, report] = useState(""),
-    [progress, setProgress] = useState(""),
+    [progress, setProgress] = useState<{
+      stage: string;
+      elapsed: number;
+    } | null>(null),
     [pending, asking] = useState("");
   const [side, toggle] = useState(true),
     [modal, show] = useState(false),
@@ -48,7 +52,7 @@ export default function Workspace() {
   const job = useRef<{ key: string; done: Promise<boolean> } | null>(null);
   function cancelPreparation() {
     job.current = null;
-    setProgress("");
+    setProgress(null);
   }
   useEffect(
     () => () => {
@@ -61,23 +65,26 @@ export default function Workspace() {
     if (job.current?.key === key) return job.current.done;
     const task = { key, done: Promise.resolve(false) };
     job.current = task;
-    setProgress("Preparing documents…");
+    setProgress({
+      stage: "Getting your documents ready. This may take a moment…",
+      elapsed: 0,
+    });
     task.done = (async () => {
       const start = Date.now();
       try {
         while (job.current === task) {
           const result = await action("prepare", { id: c.id });
           if (job.current !== task) return false;
-          if (result.ready) return true;
+          if (result.ready) {
+            setReadyKey(key);
+            return true;
+          }
           if (!result.pending) throw Error("Could not prepare documents.");
           const elapsed = Math.floor((Date.now() - start) / 1000);
-          setProgress(
-            (result.progress || "Processing documents") +
-              " · " +
-              Math.floor(elapsed / 60) +
-              ":" +
-              String(elapsed % 60).padStart(2, "0"),
-          );
+          setProgress({
+            stage: result.progress || "Getting your documents ready…",
+            elapsed,
+          });
           await new Promise((resolve) => setTimeout(resolve, 3500));
         }
       } catch (e) {
@@ -192,7 +199,7 @@ export default function Workspace() {
     if (busy || !list?.length) return;
     const incoming = Array.from(list);
     if (input.current) input.current.value = "";
-    status("Preparing chat…");
+    status("Making room for your files…");
     await run(async () => {
       let c = chat || (await action("new"));
       select(c);
@@ -224,7 +231,7 @@ export default function Workspace() {
     run(async () => {
       try {
         while (await prepare(chat)) {
-          status("Searching documents and writing the answer…");
+          status("Answering");
           const result = await action("ask", { query: text, id: chat.id });
           if (!result.pending) {
             select(result);
@@ -395,7 +402,11 @@ export default function Workspace() {
               </h1>
               <p>
                 {files.length
-                  ? "Ask a question across the files below."
+                  ? progress
+                    ? "You can ask now. We’ll answer as soon as your files are ready."
+                    : readyKey === chat?.id + "/" + files.length
+                      ? "All set! Your files are ready to search."
+                      : "Ask a question across the files below."
                   : "Drop files here or add them below to start a conversation."}
               </p>
             </div>
@@ -417,10 +428,11 @@ export default function Workspace() {
               </div>
             )}
             {(busy || progress) && (
-              <p className="progress" role="status">
-                <LoaderCircle size={16} className="animate-spin" />
-                {progress || busy}
-              </p>
+              <ProcessingStatus
+                key={progress ? "preparing" : busy}
+                stage={progress?.stage || busy}
+                elapsed={progress?.elapsed}
+              />
             )}
             <div className="composer">
               {files.length > 0 && (

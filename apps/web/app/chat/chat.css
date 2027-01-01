@@ -162,6 +162,18 @@ aside small {
   font-size: 14px;
   color: var(--muted);
 }
+.progress {
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.progress svg {
+  color: #e4bf99;
+}
+.progress time {
+  margin-left: auto;
+  font: 12px var(--mono);
+  white-space: nowrap;
+}
 .dock {
   width: min(760px, 94%);
   padding: 12px 0 20px;

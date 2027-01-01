@@ -9,6 +9,22 @@ from rag.vectors import CachedEmbeddings
 
 
 class Incremental(TestCase):
+    def test_embedding_status_only_for_uncached_passages(self):
+        model = Mock()
+        model.embed_documents.return_value = [[0.0] * 1024]
+        vectors = CachedEmbeddings(model)
+        with TemporaryDirectory() as tmp, patch(
+            "rag.vectors.VECTOR_DIR", tmp
+        ), patch("rag.vectors.report") as report:
+            vectors.embed_documents(["passage"])
+            self.assertEqual(
+                [call.args[0] for call in report.call_args_list],
+                ["Embedding", "Building search index"],
+            )
+            report.reset_mock()
+            vectors.embed_documents(["passage"])
+            report.assert_not_called()
+
     def test_config_and_filename(self):
         with patch.dict(os.environ, VISTIQRA_CACHE="../shared", AI_VISION_MODEL="a"):
             first = cache_directory()

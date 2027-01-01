@@ -1,4 +1,5 @@
 from .metrics import timed, event
+from .progress import report
 from .cache import VECTOR_DIR, load_json_cache, save_json_cache
 from langchain_core.embeddings import Embeddings
 import hashlib
@@ -62,10 +63,12 @@ class CachedEmbeddings(Embeddings):
         ]
         event("passages", reused=len(texts) - len(missing), fresh=len(missing))
         if missing:
+            report("Embedding")
             fresh = self.model.embed_documents([texts[i] for i in missing])
             for i, vector in zip(missing, fresh, strict=True):
                 vectors[i] = vector
                 save_json_cache(paths[i], vector)
+            report("Building search index")
         return vectors
 
 
