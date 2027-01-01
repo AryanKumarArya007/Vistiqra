@@ -5,6 +5,9 @@ export type Chat = {
   expires?: string;
   guest: boolean;
   cleanupPending?: boolean;
+  indexed: boolean;
+  job?: { id: string; progress: string; query?: string };
+  failure?: { message: string; query?: string };
   files: {
     name: string;
     size: number;
@@ -23,6 +26,7 @@ export async function action(op: string, data: object = {}) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ op, ...data }),
+    keepalive: op === "ask" || op === "attach",
   });
   const payload = await res.json().catch(() => null);
   if (!res.ok || !payload)
@@ -56,17 +60,16 @@ export async function attach(file: File, id: string) {
   return action("attach", { id, receipt: payload.receipt });
 }
 
-// Reuse the upload's preparation promise. A worker switch can also return
-// pending between the ready check and the request, before any turn is saved.
-export async function answerWhenReady(
-  current: () => boolean,
-  prepare: () => Promise<boolean>,
-  submit: () => Promise<Chat | { pending: true }>,
+// A status response can arrive after the user opens another chat or cancels.
+export function applyStatus(
+  current: Chat | null,
+  id: string,
+  job: string,
+  next: Chat,
 ) {
-  while (current()) {
-    if (!(await prepare()) || !current()) return;
-    const result = await submit();
-    if (!current()) return;
-    if (!("pending" in result)) return result;
-  }
+  if (current?.id !== id || next.id !== id || current.job?.id !== job)
+    return current;
+  if (next.job?.id === job && next.job.progress === current.job.progress)
+    return current;
+  return next;
 }

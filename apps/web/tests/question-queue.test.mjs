@@ -1,52 +1,43 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerWhenReady } from "../lib/client.ts";
+import { applyStatus } from "../lib/client.ts";
 
-test("a question waits for indexing and sends once", async () => {
-  const { resolve, promise } = Promise.withResolvers();
-  let submitted = 0;
-  const turn = answerWhenReady(
-    () => true,
-    () => promise,
-    async () => {
-      submitted++;
-      return { id: "original" };
-    },
-  );
-  assert.equal(submitted, 0);
-  resolve(true);
-  assert.deepEqual(await turn, { id: "original" });
-  assert.equal(submitted, 1);
+const job = { id: "one", query: "Where?", progress: "Embedding" };
+const original = { id: "a", job, messages: [] };
+const complete = {
+  id: "a",
+  messages: [
+    { role: "user", text: "Where?" },
+    { role: "assistant", text: "Jaipur" },
+  ],
+};
+
+test("a background answer updates only its original open chat", () => {
+  const other = { id: "b", job, messages: [] };
+  assert.equal(applyStatus(other, "a", "one", complete), other);
+  assert.equal(applyStatus(null, "a", "one", complete), null);
+  assert.equal(applyStatus(original, "a", "one", other), original);
+  const result = applyStatus(original, "a", "one", complete);
+  assert.equal(result, complete);
+  assert.equal(applyStatus(result, "a", "one", complete), result);
 });
 
-test("switching, cancelling or failing indexing never sends the question", async () => {
-  for (const ready of [false, true]) {
-    let current = true;
-    const turn = answerWhenReady(
-      () => current,
-      async () => {
-        if (ready) current = false;
-        return ready;
-      },
-      () => assert.fail("Unexpected submission"),
-    );
-    assert.equal(await turn, undefined);
-  }
+test("late polling cannot overwrite a cancellation or replacement question", () => {
+  const replacement = { ...original, job: { id: "second", query: "When?" } };
+  assert.equal(applyStatus(replacement, "a", "one", complete), replacement);
+  const cancelled = { ...original, job: undefined };
+  assert.equal(applyStatus(cancelled, "a", "one", complete), cancelled);
 });
 
-test("a worker handoff must finish before resubmission", async () => {
-  const order = [];
-  const reply = await answerWhenReady(
-    () => true,
-    async () => {
-      order.push("prepare");
-      return true;
-    },
-    async () => {
-      order.push("ask");
-      return order.length === 2 ? { pending: true } : { id: "same" };
-    },
-  );
-  assert.deepEqual(order, ["prepare", "ask", "prepare", "ask"]);
-  assert.equal(reply.id, "same");
+test("reopened chats observe progress, completion and retryable failures", () => {
+  const reopened = structuredClone(original);
+  const answering = { ...original, job: { ...job, progress: "Answering" } };
+  assert.equal(applyStatus(reopened, "a", "one", original), reopened);
+  assert.equal(applyStatus(reopened, "a", "one", answering), answering);
+  const failed = {
+    ...original,
+    job: undefined,
+    failure: { query: "Where?", message: "Retry" },
+  };
+  assert.equal(applyStatus(answering, "a", "one", failed), failed);
 });

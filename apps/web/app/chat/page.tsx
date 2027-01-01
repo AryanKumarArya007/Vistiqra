@@ -21,12 +21,8 @@ import { AttachmentPreview } from "@/components/attachment-preview";
 import { ProcessingStatus } from "@/components/processing-status";
 import { Landscape, Brand } from "@/components/landscape";
 import { Account, type Session } from "@/components/account";
-import { action, attach, answerWhenReady, type Chat } from "@/lib/client";
+import { action, attach, applyStatus, type Chat } from "@/lib/client";
 import "./chat.css";
-
-function fileKey(chat: Chat) {
-  return chat.id + "/" + chat.files.map((file) => file.digest).join("/");
-}
 
 export default function Workspace() {
   const [session, setSession] = useState<Session>({
@@ -38,12 +34,10 @@ export default function Workspace() {
     connecting: true,
   });
   const [chat, change] = useState<Chat | null>(null),
-    [readyKey, setReadyKey] = useState(""),
     [query, write] = useState(""),
     [busy, status] = useState("Connecting…"),
     [error, report] = useState(""),
-    [progress, setProgress] = useState(""),
-    [pending, asking] = useState("");
+    [sending, asking] = useState("");
   const [side, toggle] = useState(true),
     [modal, show] = useState(false),
     [save, setSave] = useState(false),
@@ -55,9 +49,12 @@ export default function Workspace() {
   const files = chat?.files || [];
   const uploading =
     busy.startsWith("Uploading ") || busy.startsWith("Making room");
-  const queued = useRef("");
-  const drafts = useRef(new Map<string, string>());
-  const waiting = !!pending && (uploading || busy === "Waiting for documents");
+  const batch = useRef<{ question: string } | null>(null);
+  const progress = chat?.job?.progress ?? "";
+  const pending = chat?.job?.query || sending;
+  const waiting =
+    !!pending &&
+    (uploading || (!!chat?.job?.query && progress !== "Answering"));
   const canSend = !pending && (!busy || uploading);
   const [preview, setPreview] = useState<{
     digest: string;
@@ -82,50 +79,23 @@ export default function Workspace() {
       focus: focusFor(chat!.messages[index], name, label),
     });
   }
-  const job = useRef<{ key: string; done: Promise<boolean> } | null>(null);
-  function cancelPreparation() {
-    job.current = null;
-    setProgress("");
-  }
-  useEffect(
-    () => () => {
-      job.current = null;
-    },
-    [],
-  );
-  function prepare(c: Chat) {
-    const key = fileKey(c);
-    if (job.current?.key === key) return job.current.done;
-    const task = { key, done: Promise.resolve(false) };
-    job.current = task;
-    setProgress("Getting your documents ready. This may take a moment…");
-    task.done = (async () => {
-      try {
-        while (job.current === task) {
-          const result = await action("prepare", { id: c.id });
-          if (job.current !== task) return false;
-          if (result.ready) {
-            setReadyKey(key);
-            return true;
-          }
-          if (!result.pending) throw Error("Could not prepare documents.");
-          setProgress(result.progress || "Getting your documents ready…");
-          const delay =
-            result.progress === "Waiting for vision capacity" ? 3500 : 1500;
-          await new Promise((resolve) => setTimeout(resolve, delay));
-        }
-      } catch (e) {
-        if (job.current === task)
-          report(e instanceof Error ? e.message : "Try again.");
-      } finally {
-        if (job.current === task) cancelPreparation();
-      }
-      return false;
-    })();
-    return task.done;
-  }
   // Never restore a deleted conversation from a late open or upload response.
   const deleting = useRef(new Set<string>());
+  // Guests have no saved recents. Keep only return links for unfinished
+  // temporary work in this tab, never filenames, messages or questions.
+  const [temporary, setTemporary] = useState<Record<string, number>>({});
+  function rememberTemporary(id?: string, expires?: string) {
+    const links: Record<string, number> = JSON.parse(
+      sessionStorage.getItem("temporaryWork") || "{}",
+    );
+    if (id) {
+      if (expires) links[id] = Date.parse(expires);
+      else delete links[id];
+    }
+    for (const key in links) if (links[key] <= Date.now()) delete links[key];
+    sessionStorage.setItem("temporaryWork", JSON.stringify(links));
+    setTemporary(links);
+  }
   function select(c: Chat | null) {
     if (c && deleting.current.has(c.id)) return;
     setPreview((prev) =>
@@ -133,9 +103,8 @@ export default function Workspace() {
         ? prev
         : null,
     );
-    if (job.current && (!c || job.current.key !== fileKey(c)))
-      cancelPreparation();
     change(c);
+    if (c && temporary[c.id]) rememberTemporary(c.id);
     if (c) sessionStorage.setItem("current", c.id);
     else sessionStorage.removeItem("current");
   }
@@ -159,13 +128,14 @@ export default function Workspace() {
     } finally {
       if (current()) {
         status("");
-        if (!queued.current) asking("");
+        asking("");
       }
     }
   }
   useEffect(() => {
     if (once.current) return;
     once.current = true;
+    rememberTemporary();
     if (innerWidth < 780) toggle(false);
     run(async (current) => {
       const params = new URLSearchParams(location.search);
@@ -209,9 +179,33 @@ export default function Workspace() {
       }
     });
   }, []);
+  // Polling only observes MongoDB. Stopping it never stops the work.
+  useEffect(() => {
+    const id = chat?.id,
+      job = chat?.job?.id;
+    if (!id || !job || busy) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function observe() {
+      try {
+        const next: Chat = await action("status", { id });
+        if (stopped) return;
+        change((c) => applyStatus(c, id!, job!, next));
+        if (!next.job) return;
+      } catch {
+        // A transient network outage does not invalidate a server job.
+      }
+      if (!stopped) timer = setTimeout(observe, 2000);
+    }
+    timer = setTimeout(observe, 1000);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [chat?.id, chat?.job?.id, busy]);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [chat, pending]);
+  }, [chat?.id, chat?.messages.length, pending]);
   useEffect(() => {
     if (!chat?.expires) return;
     const handle = setTimeout(
@@ -235,9 +229,9 @@ export default function Workspace() {
   function open(id?: string) {
     if (id && deleting.current.has(id)) return;
     if (innerWidth < 780) toggle(false);
-    if (chat && waiting) drafts.current.set(chat.id, pending);
-    queued.current = "";
-    cancelPreparation();
+    if (chat?.guest && (chat.job || sending || uploading))
+      rememberTemporary(chat.id, chat.expires);
+    batch.current = null;
     setPreview(null);
     write("");
     asking("");
@@ -246,21 +240,20 @@ export default function Workspace() {
       const next = id ? await action("open", { id }) : null;
       if (current()) {
         select(next);
-        if (id) {
-          write(drafts.current.get(id) ?? "");
-          drafts.current.delete(id);
-        }
       }
     });
   }
   async function upload(list: FileList | null) {
-    if (busy || !list?.length) return;
+    if (busy || pending || !list?.length) return;
+    const incomingBatch = { question: "" };
+    batch.current = incomingBatch;
     const incoming = Array.from(list);
     if (input.current) input.current.value = "";
     status("Making room for your files…");
     await run(async (current) => {
       let c = chat || (await action("new"));
       if (current()) select(c);
+      else if (c.guest) rememberTemporary(c.id, c.expires);
       const errors = [];
       for (const f of incoming) {
         if (current()) status("Uploading " + f.name + "…");
@@ -272,28 +265,26 @@ export default function Workspace() {
         }
       }
       if (current()) report(errors.join(" • "));
-      if (current() && c.files.length > files.length) void prepare(c);
-      if (current() && errors.length && queued.current) {
-        write(queued.current);
-        queued.current = "";
-        asking("");
+      // Keep the batch bound to its original chat across sidebar navigation.
+      if (batch.current === incomingBatch) batch.current = null;
+      if (incomingBatch.question) {
+        try {
+          if (!errors.length) {
+            if (current()) status("Saving question…");
+            const next = await enqueue(c, incomingBatch.question);
+            if (current()) select(next);
+          } else if (current()) write(incomingBatch.question);
+        } catch (e) {
+          if (current()) write(incomingBatch.question);
+          throw e;
+        }
       }
+      if (current()) status("Updating…");
       await refresh();
     });
   }
-  // A send during upload belongs to this batch. Wait for every receipt.
-  useEffect(() => {
-    if (busy || !queued.current) return;
-    const text = queued.current;
-    queued.current = "";
-    if (error || !chat?.files.length) {
-      write(text);
-      asking("");
-    } else sendQuestion(chat, text);
-  }, [busy, chat, error]);
   function detach(file: Chat["files"][number]) {
     if (!chat || busy) return;
-    cancelPreparation();
     status("Removing file…");
     run(async (current) => {
       const updated: Chat = await action("detach", {
@@ -306,20 +297,18 @@ export default function Workspace() {
         return;
       }
       select(updated);
-      setReadyKey("");
       if (updated.cleanupPending)
         report(
           "File removed from chat. Storage cleanup will retry when the document service is available.",
         );
-      else if (updated.files.length) void prepare(updated);
       await refresh();
     });
   }
   function ask() {
     const text = query.trim();
-    if (!canSend || !text || queued.current) return;
-    if (uploading) {
-      queued.current = text;
+    if (!canSend || !text) return;
+    if (uploading && batch.current) {
+      batch.current.question = text;
       asking(text);
       write("");
       return;
@@ -328,47 +317,45 @@ export default function Workspace() {
       input.current?.click();
       return;
     }
-    sendQuestion(chat, text);
+    asking(text);
+    write("");
+    status("Saving question…");
+    run(async (current) => {
+      try {
+        const next = await enqueue(chat, text);
+        if (current()) select(next);
+      } catch (e) {
+        if (current()) write(text);
+        throw e;
+      }
+    });
+  }
+  function enqueue(target: Chat, text: string) {
+    return action("ask", {
+      query: text,
+      id: target.id,
+      digests: target.files.map((f) => f.digest),
+    });
   }
   function cancelQuestion() {
     if (!waiting) return;
-    queued.current = "";
-    if (!uploading) {
-      ++operation.current;
-      status("");
+    if (uploading && batch.current) {
+      batch.current.question = "";
+      write(pending);
+      asking("");
+    } else if (chat?.job && !busy) {
+      status("Cancelling…");
+      run(async (current) => {
+        const next = await action("cancel", {
+          id: chat.id,
+          jobId: chat.job!.id,
+        });
+        if (current()) {
+          select(next);
+          write(pending);
+        }
+      });
     }
-    write(pending);
-    asking("");
-  }
-  function sendQuestion(target: Chat, text: string) {
-    asking(text);
-    write("");
-    run(async (current) => {
-      let result: Chat | undefined;
-      try {
-        result = await answerWhenReady(
-          current,
-          () => {
-            status("Waiting for documents");
-            return prepare(target);
-          },
-          () => {
-            status("Answering");
-            return action("ask", {
-              query: text,
-              id: target.id,
-              digests: target.files.map((f) => f.digest),
-            });
-          },
-        );
-      } finally {
-        if (current() && !result) write(text);
-      }
-      if (result && current()) {
-        select(result);
-        await refresh();
-      }
-    });
   }
   async function deleteChat(id: string, title: string) {
     if (deleting.current.has(id)) return;
@@ -379,17 +366,16 @@ export default function Workspace() {
     )
       return;
     deleting.current.add(id);
-    drafts.current.delete(id);
     if (id === chat?.id) {
-      queued.current = "";
+      if (batch.current) batch.current.question = "";
       ++operation.current;
-      cancelPreparation();
       asking("");
       status("Deleting chat…");
     }
     const request = operation.current;
     try {
       const result = await action("delete", { id });
+      rememberTemporary(id);
       if (sessionStorage.getItem("current") === id) {
         select(null);
         write("");
@@ -464,6 +450,15 @@ export default function Workspace() {
             <button className="new" onClick={() => open()}>
               <SquarePen /> New chat
             </button>
+            {Object.entries(temporary)
+              .filter(
+                ([id, expires]) => id !== chat?.id && expires > Date.now(),
+              )
+              .map(([id], i) => (
+                <button key={id} onClick={() => open(id)}>
+                  <MessageSquare /> Return to temporary chat {i + 1}
+                </button>
+              ))}
             <small>Recent chats</small>
             <div className="recents">
               {session.recent.map((r) => (
@@ -587,7 +582,7 @@ export default function Workspace() {
                   {files.length
                     ? progress
                       ? "You can ask now. We’ll answer as soon as your files are ready."
-                      : chat && readyKey === fileKey(chat)
+                      : chat?.indexed
                         ? "All set! Your files are ready to search."
                         : "Ask a question across the files below."
                     : "Drop files here or add them below to start a conversation."}
@@ -618,10 +613,25 @@ export default function Workspace() {
                 {error}
               </div>
             )}
+            {chat?.failure && !busy && (
+              <div className="queued-question" role="alert">
+                <span>
+                  {chat.failure.query && (
+                    <strong>{chat.failure.query} · </strong>
+                  )}
+                  {chat.failure.message}
+                </span>
+                <button type="button" onClick={() => edit("retry")}>
+                  Retry
+                </button>
+              </div>
+            )}
             {waiting && (
               <div className="queued-question" role="status">
                 <span>
-                  Question queued. We’ll answer when your files are ready.
+                  {uploading
+                    ? "Waiting for the upload to finish. Keep this tab open."
+                    : "Question queued. You can switch chats or refresh."}
                 </span>
                 <button type="button" onClick={cancelQuestion}>
                   Cancel
@@ -630,8 +640,8 @@ export default function Workspace() {
             )}
             {(busy || progress) && (
               <ProcessingStatus
-                key={progress ? "preparing" : busy}
-                stage={progress || busy}
+                key={busy || progress}
+                stage={busy || progress}
               />
             )}
             <div className="composer">
@@ -653,7 +663,7 @@ export default function Workspace() {
                         className="remove-file"
                         title="Remove from chat"
                         aria-label={`Remove ${f.name} from chat`}
-                        disabled={!!busy}
+                        disabled={!!busy || !!pending}
                         onClick={() => detach(f)}
                       >
                         <X size={15} />
@@ -698,7 +708,7 @@ export default function Workspace() {
                 />
                 <button
                   className="upload"
-                  disabled={!!busy}
+                  disabled={!!busy || !!pending}
                   onClick={() => input.current?.click()}
                 >
                   <Plus size={18} />

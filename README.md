@@ -15,6 +15,8 @@ Choose **Explore demo** on the homepage for a [temporary demo workspace](docs/de
 3. Check the file and page labels. The pipeline checks citation IDs against the retrieved context. It cannot guarantee that every cited statement is correct.
 4. Continue as a guest or choose **Save chat** and sign in. Recents retains the transcript and documents for follow-up questions.
 
+Once the upload finishes, you can switch chats or refresh the page. A queued question runs automatically when its files are searchable. Reopen the original chat to see its progress or answer. Guests can return to unfinished work in the same tab until the temporary chat expires. Keep the tab open during the file transfer itself.
+
 ![Saved chat with two example files](docs/screenshots/chat.png)
 
 The screenshot shows a local test with synthetic documents and a simulated model reply.
@@ -26,6 +28,7 @@ flowchart LR
   B[Browser] --> W[Next.js and Better Auth]
   W --> M[(MongoDB)]
   B -->|Signed upload| P[FastAPI]
+  P -->|Signed background job requests| W
   W -->|Authorized question and history| P
   P --> S[(Private file storage)]
   P --> R[Isolated Python worker]

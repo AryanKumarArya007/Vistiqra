@@ -40,8 +40,15 @@ Set the variables from apps/web/.env.example on Vercel. Keep all secrets server-
 - For email, verify a sender in [Brevo](https://help.brevo.com/hc/en-us/articles/208580669-FAQs-What-are-the-limits-of-the-Free-plan). Set EMAIL_FROM and BREVO_API_KEY. Both are required for email signup and recovery. Check an external inbox and its spam folder. Free sender addresses can be [rewritten by Brevo](https://help.brevo.com/hc/en-us/articles/14925263522578-Comply-with-Gmail-Yahoo-and-Microsoft-s-requirements-for-email-senders).
 - Redeploy Vercel after editing variables. Test the stable production address. Preview URLs do not match production cookies or CORS.
 
+## Background processing
+
+Run both services together. Python calls the signed `POST /api/jobs` route at `WEB_ORIGIN`. Next.js calls `/wake` and `/ask` at `API_URL`. Use the final HTTPS origins in production so these requests do not redirect. The existing shared `SERVICE_SECRET` authenticates both directions. A browser login must not be required for server callbacks.
+
+MongoDB holds one active job per chat. The Python process checks for work at startup, on new submissions and periodically when idle. While both services are reachable, processing continues without a browser. A sleeping or stopped service pauses progress until it wakes. An interrupted job claim can take up to five minutes to expire. Failed tasks offer a retry in the original chat.
+
 ## 5. Check the release
 
+- Queue a question while indexing, switch to another chat and refresh. Reopen the original chat and check that only one answer was added and the other chat is unchanged.
 - Open an incognito window, upload a PDF and a spreadsheet and verify an answer against its cited page. Try a missing fact. Confirm startup and a follow-up fit within the web request timeout.
 - Open another private browser profile. Upload a different fact under the same filename. Verify retrieval and chat access remain separate.
 - Choose Save chat and sign in in the same browser. Reopen from Recents after a Space restart. Verify Google, email verification, password reset and sign-out separately.
