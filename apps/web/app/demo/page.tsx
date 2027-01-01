@@ -13,7 +13,8 @@ import {
   Files,
   Lightbulb,
 } from "lucide-react";
-import { PreviewWindow } from "@/components/preview-handles";
+import { AttachmentPreview } from "@/components/attachment-preview";
+import { focusFor, type Evidence, type Focus } from "@/lib/evidence";
 import { Answer } from "@/components/answer";
 import { ProcessingStatus } from "@/components/processing-status";
 import { Brand, Landscape } from "@/components/landscape";
@@ -21,7 +22,11 @@ import { examples, fileURL } from "./examples";
 import "../chat/chat.css";
 import "./demo.css";
 
-type Message = { role: "user" | "assistant"; text: string };
+type Message = {
+  role: "user" | "assistant";
+  text: string;
+  evidence?: Evidence[];
+};
 type Source = (typeof examples)[number];
 
 async function request(body: object, signal: AbortSignal) {
@@ -37,126 +42,6 @@ async function request(body: object, signal: AbortSignal) {
   return data;
 }
 
-function Preview({
-  source,
-  page,
-  close,
-}: {
-  source: Source;
-  page: number;
-  close: () => void;
-}) {
-  const [rows, setRows] = useState<string[][]>([]);
-  const [filter, setFilter] = useState("");
-  const [opening, setOpening] = useState(true);
-  const url = fileURL(source.file);
-  const csv = source.file.endsWith(".csv");
-  useEffect(() => {
-    if (!csv) return;
-    const controller = new AbortController();
-    // The bundled sample contains only unquoted, comma-separated fields.
-    fetch(url, { signal: controller.signal })
-      .then((r) => {
-        if (!r.ok) throw Error();
-        return r.text();
-      })
-      .then((t) =>
-        setRows(
-          t
-            .trim()
-            .split(/\r?\n/)
-            .map((row) => row.split(",")),
-        ),
-      )
-      .catch(() => {
-        if (!controller.signal.aborted) setRows([[]]);
-      });
-    return () => controller.abort();
-  }, [url, csv]);
-  return (
-    <PreviewWindow
-      title={source.title}
-      close={close}
-      link={
-        <a
-          href={source.file.endsWith(".pdf") ? url + "#page=" + page : url}
-          aria-label={csv ? "Download CSV" : "Open original"}
-          title={csv ? "Download CSV" : "Open original"}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <span>{csv ? "Download CSV" : "Open original"}</span>{" "}
-          <ArrowUpRight size={15} />
-        </a>
-      }
-    >
-      {!csv && opening && (
-        <div role="status" className="note">
-          Opening the preview. You can already ask a question below.
-        </div>
-      )}
-      {csv ? (
-        <>
-          <input
-            type="search"
-            placeholder="Find a player, team or match…"
-            aria-label="Search rows"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          <div className="csv-wrap">
-            {!rows.length ? (
-              "Getting the spreadsheet ready…"
-            ) : !rows[0].length ? (
-              "Could not preview this file."
-            ) : (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Row</th>
-                    {rows[0].map((col) => (
-                      <th key={col}>{col.replaceAll("_", " ")}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.slice(1).map(
-                    (row, i) =>
-                      row
-                        .join(" ")
-                        .toLowerCase()
-                        .includes(filter.trim().toLowerCase()) && (
-                        <tr key={i}>
-                          <th>{i + 1}</th>
-                          {row.map((value, j) => (
-                            <td key={j}>{value}</td>
-                          ))}
-                        </tr>
-                      ),
-                  )}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </>
-      ) : source.file.endsWith(".pdf") ? (
-        <iframe
-          title={source.title}
-          src={url + "#page=" + page}
-          onLoad={() => setOpening(false)}
-        />
-      ) : (
-        <img
-          src={url}
-          alt={source.title}
-          onLoad={() => setOpening(false)}
-          onError={() => setOpening(false)}
-        />
-      )}
-    </PreviewWindow>
-  );
-}
-
 export default function Demo() {
   const [messages, setMessages] = useState<Message[]>([]),
     [showingExample, setShowingExample] = useState(false),
@@ -169,6 +54,7 @@ export default function Demo() {
     [library, setLibrary] = useState(false);
   const [preview, setPreview] = useState<{
     source: Source;
+    focus?: Focus;
     page: number;
   } | null>(null);
   const current = useRef<AbortController | null>(null),
@@ -196,11 +82,17 @@ export default function Demo() {
   }, []);
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end", behavior: "instant" });
-  }, [messages, pending, preview]);
-  function openSource(file: string, label: string) {
+  }, [messages, pending]);
+  function openSource(file: string, label: string, message: Message) {
     const source = examples.find((s) => s.file === file);
     if (source)
-      setPreview({ source, page: Number(label.match(/\d+/)?.[0]) || 1 });
+      setPreview({
+        source,
+        page: source.file.endsWith(".pdf")
+          ? Number(label.match(/\d+/)?.[0]) || 1
+          : 1,
+        focus: focusFor(message, file, label),
+      });
   }
   async function ask(
     value: string,
@@ -225,6 +117,9 @@ export default function Demo() {
         question,
         {
           role: "assistant",
+          evidence: [
+            { file: example.file, page: example.page, ...example.evidence },
+          ],
           text:
             example.answer +
             " [" +
@@ -249,7 +144,7 @@ export default function Demo() {
           setMessages([
             ...messages,
             question,
-            { role: "assistant", text: result.text },
+            { role: "assistant", text: result.text, evidence: result.evidence },
           ]);
           return;
         }
@@ -346,9 +241,21 @@ export default function Demo() {
         </header>
         <div className="thread">
           {preview && (
-            <Preview
+            <AttachmentPreview
+              id="public"
               key={preview.source.file}
-              {...preview}
+              file={{
+                name: preview.source.file,
+                digest: preview.source.file,
+                title: preview.source.title,
+                publicUrl: fileURL(preview.source.file),
+                pages: Number(
+                  preview.source.detail.match(/(\d+) pages/)?.[1] ?? 1,
+                ),
+              }}
+              page={preview.page}
+              focus={preview.focus}
+              go={(page) => setPreview({ ...preview, page })}
               close={() => setPreview(null)}
             />
           )}
@@ -368,7 +275,7 @@ export default function Demo() {
                     ) : (
                       <Answer
                         text={m.text}
-                        openSource={openSource}
+                        openSource={(file, label) => openSource(file, label, m)}
                         sourceName={(file) =>
                           examples.find((s) => s.file === file)?.title ?? file
                         }

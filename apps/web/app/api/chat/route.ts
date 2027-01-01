@@ -148,6 +148,7 @@ export async function POST(request: Request) {
           name: file.name,
           page,
           original: original === true,
+          layout: true,
           revision: chat.revision ?? 0,
         });
         const response = await fetch(api() + "/preview", {
@@ -309,7 +310,12 @@ export async function POST(request: Request) {
             messages: [
               ...chat.messages,
               { role: "user", text: query },
-              { role: "assistant", text: result.text, raw: result.raw },
+              {
+                role: "assistant",
+                text: result.text,
+                raw: result.raw,
+                evidence: result.evidence ?? [],
+              },
             ],
           });
         } catch (e) {

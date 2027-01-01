@@ -15,6 +15,7 @@ import {
   Layers,
   X,
 } from "lucide-react";
+import { focusFor, type Focus } from "@/lib/evidence";
 import { Answer } from "@/components/answer";
 import { AttachmentPreview } from "@/components/attachment-preview";
 import { ProcessingStatus } from "@/components/processing-status";
@@ -55,6 +56,7 @@ export default function Workspace() {
   const [preview, setPreview] = useState<{
     digest: string;
     page: number;
+    focus?: Focus;
   } | null>(null);
   const previewFile = files.find((f) => f.digest === preview?.digest);
   function openSource(name: string, label: string, index: number) {
@@ -68,7 +70,11 @@ export default function Workspace() {
       report("The cited page is unavailable in this file.");
       return;
     }
-    setPreview({ digest: file.digest, page });
+    setPreview({
+      digest: file.digest,
+      page,
+      focus: focusFor(chat!.messages[index], name, label),
+    });
   }
   const job = useRef<{ key: string; done: Promise<boolean> } | null>(null);
   function cancelPreparation() {
@@ -432,6 +438,7 @@ export default function Workspace() {
               id={chat.id}
               file={previewFile}
               page={preview.page}
+              focus={preview.focus}
               go={(page) => setPreview({ ...preview, page })}
               close={() => setPreview(null)}
             />

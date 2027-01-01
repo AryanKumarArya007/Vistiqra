@@ -36,3 +36,17 @@ test("stale removal does not match a replacement and custom titles survive", () 
     "Research",
   );
 });
+
+test("removal clears only the detached file's citation excerpts", () => {
+  const evidence = [
+    { file: "one.pdf", page: 1, quotes: ["Detached passage"] },
+    { file: "two.pdf", page: 1, quotes: ["Remaining passage"] },
+  ];
+  const next = withoutFile(
+    { ...chat, messages: [{ ...chat.messages[0], evidence }] },
+    "one.pdf",
+    "a",
+  );
+  assert.deepEqual(next.messages[0].evidence, [evidence[1]]);
+  assert.equal(next.messages[0].text, chat.messages[0].text);
+});

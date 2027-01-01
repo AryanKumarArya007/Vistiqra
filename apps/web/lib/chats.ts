@@ -1,4 +1,5 @@
 import { ObjectId, MongoServerError } from "mongodb";
+import type { Evidence } from "./evidence";
 import { createHash } from "node:crypto";
 import { connect } from "./auth";
 import { ticket } from "./tickets";
@@ -21,6 +22,7 @@ export type Message = {
   role: "user" | "assistant";
   text: string;
   raw?: string;
+  evidence?: Evidence[];
 };
 export type Chat = {
   owner: string;
@@ -48,11 +50,11 @@ export class Problem extends Error {
 }
 // Older turns stored the model text without its per-answer reference map.
 // A later retrieval can assign the same ID to a completely different page.
-function displayMessage({ role, text }: Message) {
+function displayMessage({ role, text, evidence }: Message) {
   if (role === "user") return { role, text };
   const legacy =
     /[【［\[(（〔]\s*DOC\s*#?\s*\d+(?:(?:\s*[,;，、&/]\s*|\s+)(?:DOC\s*)?\d+)*\s*[】］\])）〕]|(?<![\w/=#.-])DOC[ \t]*#?[ \t]*\d+(?!\w|\.\w)/gi;
-  return { role, text: text.replace(legacy, "[Page unavailable]") };
+  return { role, text: text.replace(legacy, "[Page unavailable]"), evidence };
 }
 
 export function publicChat(chat: Chat & { _id: ObjectId }) {

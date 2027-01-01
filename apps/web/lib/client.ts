@@ -1,3 +1,4 @@
+import type { Evidence } from "./evidence";
 export type Chat = {
   id: string;
   title: string;
@@ -10,7 +11,11 @@ export type Chat = {
     digest: string;
     fromMessage?: number;
   }[];
-  messages: { role: "user" | "assistant"; text: string }[];
+  messages: {
+    role: "user" | "assistant";
+    text: string;
+    evidence?: Evidence[];
+  }[];
 };
 export async function action(op: string, data: object = {}) {
   const res = await fetch("/api/chat", {

@@ -10,7 +10,12 @@ export function withoutFile(chat: Chat, name: unknown, digest: unknown) {
     indexed: false,
     // Preserve the transcript but keep old evidence out of new model requests.
     historyStart: chat.messages.length,
-    title: chat.title === name ? files[0]?.name ?? "New chat" : chat.title,
+    messages: chat.messages.map((m) =>
+      m.evidence
+        ? { ...m, evidence: m.evidence.filter((e) => e.file !== name) }
+        : m,
+    ),
+    title: chat.title === name ? (files[0]?.name ?? "New chat") : chat.title,
   };
 }
 
