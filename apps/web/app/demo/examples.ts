@@ -29,6 +29,30 @@ export const examples = [
           "The team plans to ask **5–8 workers** and **2–3 reviewers** to walk through a returned report. They’ll identify what the worker could have corrected while still on site.",
         page: 3,
       },
+      {
+        question: "How does Verisight handle background noise?",
+        answer:
+          "It asks the worker to repeat just the uncertain digits. In the Hinglish example, the worker repeats **two, three, zero**. That clarifies the spoken number, but the photo still needs to agree.",
+        page: 5,
+      },
+      {
+        question: "How can a reviewer trace a changed reading?",
+        answer:
+          "The evidence graph links the reading to the original audio, the display photo and the job form. A reviewer can replay **A1 and A2** and compare them with **photo P2** to see why the reading changed to 203 V.",
+        page: 6,
+      },
+      {
+        question: "What happens if a required photo is missing?",
+        answer:
+          "Verisight asks the worker to capture the missing photo or record why it is unavailable. For a blurry display, it asks for a retake of **just the display**, if safe.",
+        page: 7,
+      },
+      {
+        question: "Can Verisight certify that equipment is safe?",
+        answer:
+          "**No.** It attaches the worker’s question and supporting evidence for a qualified reviewer to assess.",
+        page: 7,
+      },
     ],
   },
   {
@@ -58,6 +82,30 @@ export const examples = [
         question: "How many minutes did Italian midfielders play in total?",
         answer:
           "The **six Italian midfielders** played **240 minutes** in total, an average of **40 minutes per player**. This uses match minutes from the CSV, excluding cumulative tournament totals.",
+        page: 1,
+      },
+      {
+        question: "Who led the matches in goals and assists?",
+        answer:
+          "**Ramiz Mandrea** of Algeria scored the most goals (2). **Cody de Jong** of the Netherlands recorded the most assists (2). These are individual match figures.",
+        page: 1,
+      },
+      {
+        question: "Which players covered the most distance?",
+        answer:
+          "| Player | Team | Distance |\n|---|---|---:|\n| Adam Kara | Algeria | 12.5 km |\n| Sphephelo Mbatha | South Africa | 12.4 km |\n| Ferran Cubarsi | Spain | 12.0 km |",
+        page: 1,
+      },
+      {
+        question: "How many players prefer each foot?",
+        answer:
+          "Of the 199 players, **149 prefer their right foot** and **50 prefer their left**. That’s roughly three right-footed players for every left-footed player.",
+        page: 1,
+      },
+      {
+        question: "Who made the most saves?",
+        answer:
+          "**Gianluigi Chiesa** of Italy made **five saves**. Rodri Fati of Spain and Memphis van Dijk of the Netherlands tied for second with four each.",
         page: 1,
       },
     ],
@@ -91,6 +139,30 @@ export const examples = [
           "- **Programming** — Java, C#, C++ and Python\n- **Frontend** — Angular or React\n- **Databases** — SQL\n- **Cloud platforms** — Microsoft, AWS and Google\n\nThe posting also mentions hands-on coding and exposure to test automation frameworks.",
         page: 1,
       },
+      {
+        question: "Which communication skills are important?",
+        answer:
+          "The posting highlights **verbal communication** and the ability to manage client interactions. It also calls for strong analytical and problem-solving skills.",
+        page: 1,
+      },
+      {
+        question: "How quickly should interns contribute to a project?",
+        answer:
+          "Interns should be able to learn an existing solution and **start contributing bug fixes quickly**. The posting gives no specific deadline.",
+        page: 1,
+      },
+      {
+        question: "What kind of development environment is described?",
+        answer:
+          "The role involves application development in a **hyper-agile environment**. Interns join a project team and tailor technology solutions to a client’s needs.",
+        page: 1,
+      },
+      {
+        question: "How large is Accenture’s innovation network?",
+        answer:
+          "The posting describes a global network of **more than 100 innovation hubs**. This figure comes from the internship description.",
+        page: 1,
+      },
     ],
   },
   {
@@ -122,6 +194,31 @@ export const examples = [
           "**No.** The CFO approved a 30-day exception for **Zenith Retail only**. The general policy lists seven calendar days, and a later operations message suggests ten days for enterprise customers. Verify the customer’s identity and applicable agreement before promising a deadline.",
         page: 3,
       },
+      {
+        question: "What does the Knowledge Meter measure?",
+        answer:
+          "The handover says the meter’s **exact meaning is unconfirmed**. The team needs to inspect the component before interpreting its value.",
+        page: 6,
+      },
+      {
+        question: "Do past claims establish a 21-day window?",
+        answer:
+          "The tracker shows examples of claims processed up to about **21 days**. Those examples describe past practice and do not by themselves establish a customer’s entitlement.",
+        page: 9,
+      },
+      {
+        question: "Which interface features still need testing?",
+        answer:
+          "- Stale or conflicting knowledge alerts\n- Draft editing and copying\n- Sidebar, navigation and right panel\n- Loading and error states\n- Responsive layout",
+        page: 6,
+      },
+      {
+        question:
+          "Which command should a teammate use to install dependencies?",
+        answer:
+          "Use `npm ci` when the repository includes a committed `package-lock.json`. Otherwise, use `npm install`. The handover advises keeping the lockfile during routine troubleshooting.",
+        page: 7,
+      },
     ],
   },
   {
@@ -151,6 +248,30 @@ export const examples = [
         question: "What can a Web Customer do directly?",
         answer:
           "The **Web Customer** actor connects directly to two use cases, **View Items** and **Make Purchase**. The diagram shows registration and checkout separately under the two customer types.",
+        page: 1,
+      },
+      {
+        question: "What sits inside the Online Shopping boundary?",
+        answer:
+          "The subsystem contains **four use cases**.\n\n- View Items\n- Make Purchase\n- Checkout\n- Client Register",
+        page: 1,
+      },
+      {
+        question: "Which actors are drawn to the right of the subsystem?",
+        answer:
+          "The diagram shows **Authentication**, **Identity Provider**, **Credit Payment Service** and **PayPal** outside the shopping subsystem on the right.",
+        page: 1,
+      },
+      {
+        question: "What do the hollow triangle arrows mean?",
+        answer:
+          "They show **generalization**. New Customer and Registered Customer are more specific types of Web Customer. The triangles point toward the general actor.",
+        page: 1,
+      },
+      {
+        question: "Does the diagram specify the order of shopping steps?",
+        answer:
+          "**No.** The lines show which actors interact with each use case. They don’t prescribe a sequence such as browsing, purchasing and then checking out.",
         page: 1,
       },
     ],

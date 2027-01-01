@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
   ArrowUpRight,
+  ChevronDown,
   FileText,
   ImageIcon,
   Table2,
@@ -163,6 +164,7 @@ export default function Demo() {
     [warming, setWarming] = useState(false),
     [error, setError] = useState(""),
     [suggest, setSuggest] = useState(false),
+    [expandedFile, setExpandedFile] = useState<string | null>(null),
     [library, setLibrary] = useState(false);
   const [preview, setPreview] = useState<{
     source: Source;
@@ -174,6 +176,7 @@ export default function Demo() {
     current.current?.abort();
     setShowingExample(false);
     setMessages([]);
+    setExpandedFile(null);
     setPending("");
     setDraft("");
     setError("");
@@ -300,6 +303,7 @@ export default function Demo() {
                 className={preview?.source === s ? "active" : ""}
                 onClick={() => {
                   setLibrary(false);
+                  setExpandedFile(s.file);
                   setPreview({ source: s, page: 1 });
                 }}
               >
@@ -462,21 +466,41 @@ export default function Demo() {
           </button>
         </header>
         <div className="choices">
-          {examples.map(({ title, file, questions }) => (
-            <div key={file}>
-              <h3>{title}</h3>
-              {questions.map((x) => (
-                <button
-                  key={x.question}
-                  disabled={!!pending}
-                  onClick={() => ask(x.question, { ...x, file })}
+          {examples.map(({ title, file, questions }, i) => {
+            const expanded = expandedFile === file;
+            return (
+              <div key={file}>
+                <h3>
+                  <button
+                    aria-expanded={expanded}
+                    aria-controls={`suggestions-${i}`}
+                    onClick={() => setExpandedFile(expanded ? null : file)}
+                  >
+                    {title}
+                    <ChevronDown size={16} aria-hidden />
+                  </button>
+                </h3>
+                <div
+                  id={`suggestions-${i}`}
+                  className="suggestion-list"
+                  inert={!expanded}
                 >
-                  {x.question}
-                  <ArrowUpRight size={15} />
-                </button>
-              ))}
-            </div>
-          ))}
+                  <div>
+                    {questions.map((x) => (
+                      <button
+                        key={x.question}
+                        disabled={!!pending}
+                        onClick={() => ask(x.question, { ...x, file })}
+                      >
+                        {x.question}
+                        <ArrowUpRight size={15} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
     </main>

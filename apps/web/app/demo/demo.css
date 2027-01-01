@@ -81,14 +81,37 @@
   scrollbar-width: thin;
   overscroll-behavior: contain;
 }
-.choices h3 {
-  font-size: 12px;
-  font-weight: 500;
+.choices h3 button {
+  font-weight: 550;
   color: #e4bf99;
-  margin: 19px 2px 9px;
+  padding-block: 14px;
 }
-.choices > div:first-child h3 {
-  margin-top: 0;
+.choices h3 svg {
+  transition: transform 240ms ease;
+}
+.choices [aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.suggestion-list {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 260ms ease,
+    opacity 200ms ease;
+}
+.suggestion-list[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.suggestion-list > div {
+  min-height: 0;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .suggestion-list,
+  .choices h3 svg {
+    transition: none;
+  }
 }
 .choices button {
   display: flex;
