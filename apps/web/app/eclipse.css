@@ -186,12 +186,17 @@
 .eclipse-cover {
   background: #030303;
   border-radius: 50%;
+  aspect-ratio: 1;
+  height: auto;
+  font-size: 1px;
+  translate: -50% -50%;
   box-shadow:
-    0 0 3px 1px #fff5d8,
-    2px -1px 10px 1px #ffca8a,
-    0 0 29px 3px #d97e36aa;
+    0 0 3em 1em #fff5d8,
+    2em -1em 10em 1em #ffca8a,
+    0 0 29em 3em #d97e36aa;
 }
 .lunar-disc {
+  inset: 50% auto auto 50%;
   animation: totality 1.5s 0.85s both;
 }
 @keyframes totality {

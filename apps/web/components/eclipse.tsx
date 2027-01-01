@@ -54,9 +54,10 @@ export function Eclipse() {
     motion.addEventListener("change", animate);
     sun.querySelectorAll("canvas").forEach((c, i) => paint(c, 145 + i * 390));
     let cover: HTMLDivElement | null = null;
-    // Measure the unscaled anchor; the disc is the only element that grows.
+    // Measure the fixed anchor independently of the growing disc.
     // Using the track position makes reverse scroll follow exactly the same path.
     let fullScale = 1;
+    let diameter = 0;
     let travel = 0;
     let frame = 0;
     let progress = 0;
@@ -69,7 +70,11 @@ export function Eclipse() {
       const offset =
         reveal > 0 && travel ? Math.max(0, travel - window.scrollY) : 0;
       details.style.translate = offset ? `0 -${offset}px` : "";
-      disc.style.transform = `scale(${1 + progress * (fullScale - 1)})`;
+      // Scaling a small composited layer magnifies its cached antialiased edge.
+      // Size the circle directly so the browser paints it at display resolution.
+      const scale = 1 + progress * (fullScale - 1);
+      disc.style.width = diameter * scale + "px";
+      disc.style.fontSize = scale + "px";
       // Finish the intro only once; resetting it on reverse scroll flashes the corona.
       if (progress > 0 && !sun.classList.contains("formed"))
         sun.classList.add("formed");
@@ -123,6 +128,7 @@ export function Eclipse() {
       const bounds = hero.getBoundingClientRect();
       const x = box.left + box.width / 2 - bounds.left;
       const y = box.top + box.height / 2 - bounds.top;
+      diameter = box.width;
       fullScale =
         (2 *
           (Math.hypot(
@@ -166,18 +172,21 @@ export function Eclipse() {
       cover = disk;
       disk.className = "eclipse-cover";
       Object.assign(disk.style, {
-        left: left + "px",
-        top: top + "px",
+        left: x + "px",
+        top: y + "px",
         width: width + "px",
       });
       document.body.append(disk);
-      const scale = (2 * radius) / width + 0.1;
+      const size = (d: number) => ({
+        width: d + "px",
+        fontSize: d / diameter + "px",
+      });
       await disk
         .animate(
           [
-            { transform: "scale(1)" },
-            { transform: "scale(1.13)", offset: 0.26 },
-            { transform: `scale(${scale})` },
+            size(width),
+            { ...size(width * 1.13), offset: 0.26 },
+            size(2 * radius + width * 0.1),
           ],
           {
             duration: 930,
