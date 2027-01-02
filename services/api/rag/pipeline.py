@@ -64,12 +64,21 @@ class KnowledgeBase:
         self.parents = parents(self.chunks)
         self.sections = Sections(self.chunks)
         self.tables = catalog(self.chunks, self.sections)
+        # Every passage fits in one prompt. Ranking cannot add evidence here.
+        self.direct = (
+            not demo
+            and not self.tables
+            and len(self.chunks) <= 6
+            and sum(len(d.page_content) for d in self.chunks) <= 8000
+        )
+        if self.direct:
+            return
         self.bm25 = lexical_index(self.chunks)
         if not demo:
             self.retriever = dense_index(self.chunks)
 
     def close(self):
-        if not self.demo:
+        if not self.demo and not self.direct:
             self.retriever.vectorstore._client.close()
         table_documents.clear()
 
@@ -87,6 +96,11 @@ class KnowledgeBase:
             )
             for item in history[-20:]
         ]
+        if self.direct:
+            text, raw = answer_with_fallback(
+                generate, query, self.chunks, self.chunks, messages
+            )
+            return {"text": text, "raw": raw, "evidence": evidence}
         previous = previous_table(history, self.tables)
         matches = (
             match_tables(query, self.tables, reranker(), previous)
