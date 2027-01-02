@@ -14,6 +14,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import type { Chat } from "@/lib/client";
+import { WordPreview } from "./word-preview";
 import { PreviewWindow } from "./preview-handles";
 
 import { rectangles, ranges, type Focus, type Word } from "@/lib/evidence";
@@ -22,6 +23,7 @@ type FileInfo = Pick<Chat["files"][number], "name" | "pages" | "digest"> & {
   title?: string;
 };
 type Content = {
+  word?: Blob;
   image?: string;
   words?: Word[];
   rows?: string[][];
@@ -295,6 +297,15 @@ function PageContent({
     const controller = new AbortController();
     let image: string | undefined;
     (async () => {
+      if (/\.docx$/i.test(file.name)) {
+        const response = file.publicUrl
+          ? await fetch(file.publicUrl, { signal: controller.signal })
+          : await readFile(id, file.digest, 1, true, controller.signal);
+        if (!response.ok) throw Error("Could not open the Word document.");
+        const word = await response.blob();
+        if (!controller.signal.aborted) setData({ word });
+        return;
+      }
       if (file.publicUrl) {
         const content = await publicPage(
           file.publicUrl,
@@ -327,7 +338,7 @@ function PageContent({
       controller.abort();
       if (image) URL.revokeObjectURL(image);
     };
-  }, [id, file.digest, page, file.publicUrl, retry]);
+  }, [id, file.digest, file.name, page, file.publicUrl, retry]);
   if (!data)
     return (
       <div className="note" role="status">
@@ -349,6 +360,8 @@ function PageContent({
         </button>
       </div>
     );
+  if (data.word)
+    return <WordPreview file={data.word} focus={focus} zoom={zoom} />;
   if (data.rows)
     return (
       <Sheet
@@ -401,6 +414,7 @@ export function AttachmentPreview({
     : 1;
   const label = ext === "pptx" ? "Slide" : ext === "xlsx" ? "Sheet" : "Page";
   const visual = [
+    "docx",
     "pdf",
     "png",
     "jpg",
