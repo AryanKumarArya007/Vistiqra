@@ -1,28 +1,32 @@
 # Vistiqra
 
-**Ask questions across your files and open the evidence behind each answer.**
+**Ask a question across your files, then check the answer against the original document without leaving the chat.**
 
-Vistiqra gives each conversation its own searchable collection of documents. Ask about a paragraph in a PDF, rank teams in a spreadsheet, or trace a connection in a diagram. Select a citation to inspect the source while you keep chatting.
+![Vistiqra chat workspace with two matching spreadsheet rows highlighted above the answer, attached workbooks below it, and recent chats in the sidebar](docs/screenshots/workspace.png)
 
-[Demo walkthrough](#inside-the-demo) · [Features](#features) · [Architecture](#architecture) · [Mobile preview](docs/screenshots/mobile.png)
+The West region reported **79,200** in sales. Where did that number come from? In the workspace above, the source preview highlights Harbor Point (**41,600**) and Sunset Hills (**37,600**) in the original worksheet. You can check the sum and ask a follow-up with both rows still in view.
 
-![Vistiqra landing page with a gold eclipse above layered mountains](docs/screenshots/landing.png)
+[Workspace walkthrough](#workspace-walkthrough) · [Features](#features) · [Architecture](#architecture) · [Mobile workspace](docs/screenshots/mobile.png)
 
-## Inside the demo
+## Workspace walkthrough
 
-Choose **Explore demo** on the landing page to open a temporary workspace with five public files. Each file has eight suggested questions. You can also type your own follow-up. Demo conversations are never added to your recent chats.
+### 1. Add the files you want to search
 
-### Rank teams by average player value
+Start a new chat and use **Add files**, drag and drop, or paste from the clipboard. This conversation uses a sales workbook and a store directory. Each chat searches only its own attachments.
 
-The FIFA example groups 199 player records by team, sorts the averages, and shows the top three. The source link opens the spreadsheet so you can inspect the underlying records.
+![New chat with Quarterly sales.xlsx and Store directory.xlsx attached and the first question ready to send](docs/screenshots/attachments.png)
 
-![FIFA demo showing Italy, Algeria and the Netherlands ranked by average market value, with the file library and suggested questions on either side](docs/screenshots/chat.png)
+### 2. Ask a question
 
-### Check an answer against a diagram
+Enter **“Total revenue by region”**. Vistiqra groups all eight sales records by region, calculates the totals, and links the result to the workbook. West has the highest revenue across the four regions.
 
-Which payment services connect to Checkout? The preview highlights the two services in the UML diagram. The answer also points out what the diagram leaves open, including the order of the steps.
+![The chat displays all four regional totals and a source link to Quarterly sales.xlsx](docs/screenshots/chat.png)
 
-![Vistiqra highlighting Checkout, Credit Payment Service and PayPal in the source diagram directly above the answer](docs/screenshots/diagram.png)
+### 3. Check the supporting rows
+
+Ask **“List store and revenue where region is West”** and select **Quarterly sales.xlsx** under the answer. The [source preview](docs/screenshots/workspace.png) opens above the conversation and highlights the two matching rows. Drag the preview to reposition it, resize it, or zoom in to read a cell.
+
+*Screenshots show the chat workspace with a sample account and fictional sales data. The table pipeline calculated the results from the attached workbook.*
 
 ## Features
 
@@ -68,7 +72,7 @@ flowchart TD
 
 | Area | Implementation |
 | --- | --- |
-| Web application | [Chat workspace](apps/web/app/chat) · [Demo](apps/web/app/demo) · [Document previews](apps/web/components/attachment-preview.tsx) |
+| Web application | [Chat workspace](apps/web/app/chat) · [Document previews](apps/web/components/attachment-preview.tsx) |
 | Service layer | [FastAPI routes](services/api/main.py) · [Background jobs](apps/web/app/api/jobs/route.ts) · [Model worker](services/api/worker.py) |
 | Retrieval | [Pipeline](services/api/rag/pipeline.py) · [Hybrid search](services/api/rag/search.py) · [Reranking](services/api/rag/ranking.py) |
 | Structured data | [Cell spans and headers](services/api/rag/grid.py) · [Row matching](services/api/rag/quick_tables.py) · [Calculations](services/api/rag/csv_analysis.py) |
@@ -78,4 +82,4 @@ flowchart TD
 
 The current design uses one model worker, so large uploads can delay other requests. PDFs support up to 1,000 pages. Scanned pages and complex layouts can take longer to process, and Office previews can differ from the desktop application.
 
-Live questions, relevant document excerpts, recent conversation history, and selected images may be sent to the configured AI provider. Use the public demo files to explore the app without sharing personal documents.
+Questions, relevant document excerpts, recent conversation history, and selected images may be sent to the configured AI provider. Only upload files you have permission to share.
