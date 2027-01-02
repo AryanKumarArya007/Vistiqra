@@ -111,7 +111,7 @@ def load_csv(csv_path):
         page_no += 1
 
     print(
-        f"  [CSV] {filename}: {total_rows} rows → "
+        f"  [CSV] {filename}: {total_rows} rows -> "
         f"{len(docs)} batch docs + {total_rows} row docs"
     )
 

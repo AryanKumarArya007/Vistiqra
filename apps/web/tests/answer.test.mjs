@@ -26,3 +26,10 @@ test("keeps Markdown links and does not invent references", () => {
     { file: "", page: "Page unavailable" },
   ]);
 });
+
+test("preserves punctuation and brackets in source filenames", () => {
+  const file = "AI – 代理 [final] & 100% | 🧪.xlsx";
+  const result = formatAnswer("Found [" + file + " | Page 1].");
+  assert.deepEqual(result.sources, [{ file, page: "Page 1" }]);
+  assert.equal(result.markdown, "Found.");
+});

@@ -20,6 +20,8 @@ from .text import load_xml
 from .vision import smart_image_to_text
 from langchain_core.documents import Document
 import os
+import json
+from pathlib import Path
 
 
 def load_image(image_path):
@@ -100,7 +102,7 @@ def _load_file_uncached(file_path):
 
 
 @timed("file")
-def load_file(file_path):
+def load_file(file_path, display_name=None):
     """
     Cache-wrapped entry point. Keyed by the file's content hash, so an
     unchanged file skips OCR/Vision/table-extraction entirely on every
@@ -111,10 +113,9 @@ def load_file(file_path):
 
     global table_documents
 
+    display_name = display_name or os.path.basename(file_path)
     file_hash = hash_file(file_path)
-    cache_path = os.path.join(
-        DOC_CACHE_DIR, file_key(file_hash, os.path.basename(file_path)) + ".pkl"
-    )
+    cache_path = os.path.join(DOC_CACHE_DIR, file_key(file_hash, display_name) + ".pkl")
 
     cached = load_pickle_cache(cache_path)
     if cached is not None:
@@ -138,13 +139,12 @@ def load_file(file_path):
     # Stamp the file hash onto every doc/table-row this file produced,
     # so downstream chunking and Chroma can tell which file a chunk
     # came from (used for per-file chunk caching and incremental embedding).
-    for doc in docs:
-        doc.metadata["file_hash"] = file_hash
-
-    for doc in table_documents[table_docs_before:]:
-        doc.metadata["file_hash"] = file_hash
-
     file_table_docs = table_documents[table_docs_before:]
+    for doc in [*docs, *file_table_docs]:
+        doc.metadata["file_hash"] = file_hash
+        doc.metadata["source_file"] = display_name
+        if doc.metadata.get("table_title") == os.path.basename(file_path):
+            doc.metadata["table_title"] = display_name
 
     save_pickle_cache(cache_path, {"docs": docs, "table_documents": file_table_docs})
 
@@ -177,6 +177,10 @@ def load_folder(folder_path, strict=False):
     }
 
     for root, dirs, files in os.walk(folder_path):
+        names = {}
+        if strict and ".names" in files:
+            names = json.loads((Path(root) / ".names").read_text("utf8"))
+            files = [file for file in files if file != ".names"]
         for number, file in enumerate(files, 1):
             report(f"Reading file {number} of {len(files)}")
             extension = os.path.splitext(file)[1].lower()
@@ -191,7 +195,7 @@ def load_folder(folder_path, strict=False):
                 print(f"\nLoading {file}")
 
                 before = len(table_documents)
-                docs = load_file(file_path)
+                docs = load_file(file_path, names.get(file))
                 if (
                     strict
                     and not any(d.page_content.strip() for d in docs)

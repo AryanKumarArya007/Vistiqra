@@ -7,7 +7,6 @@ from jobs import drive_jobs
 import re
 import time
 import hashlib
-import shutil
 import threading
 from collections import deque
 from contextlib import asynccontextmanager
@@ -22,7 +21,7 @@ from starlette.concurrency import run_in_threadpool
 from storage import ROOT, put, restore, erase
 from uploads import pages
 from worker import Worker, WorkerFailure
-from attachment_storage import detach, generation, version
+from attachment_storage import detach, generation, version, stage_files
 
 worker = Worker()
 lock = threading.Lock()
@@ -234,19 +233,10 @@ def process_question(body, chat):
         ) < generation(root):
             raise HTTPException(409, "Documents changed. Reload this chat.")
         folder = root / version(body["files"])
-        dest = folder / "mydir"
-        dest.mkdir(parents=True, exist_ok=True)
-        for file in body["files"]:
-            if (
-                not re.fullmatch("[a-f0-9]{64}", file["digest"])
-                or not re.fullmatch(r"[\w ()+.,-]{1,150}", file["name"])
-                or file["name"].startswith(".")
-            ):
-                raise HTTPException(400, "Invalid file.")
-            original = root / "uploads" / file["digest"]
-            restore(original)
-            if not (dest / file["name"]).exists():
-                shutil.copyfile(original, dest / file["name"])
+        try:
+            stage_files(root, folder, body["files"])
+        except ValueError as exc:
+            raise HTTPException(400, "Invalid file.") from exc
         snapshot = folder / "chunks.json"
         if not snapshot.exists() and (body.get("indexed") or body.get("revision")):
             restore(snapshot, optional=True)

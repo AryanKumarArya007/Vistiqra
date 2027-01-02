@@ -6,6 +6,7 @@ import re
 import shutil
 
 import storage
+from uploads import upload_extension
 
 
 def version(files):
@@ -26,6 +27,30 @@ def _write(path, text):
     temp = path.with_suffix(".pending")
     temp.write_text(text, encoding="utf8")
     temp.replace(path)
+
+
+def stage_files(root, folder, files):
+    """Stage by content ID, preserving the display names for extraction and citations."""
+    dest = folder / "mydir"
+    dest.mkdir(parents=True, exist_ok=True)
+    manifest = dest / ".names"
+    names = {}
+    for file in files:
+        digest, name = file["digest"], file["name"]
+        if not re.fullmatch("[a-f0-9]{64}", digest):
+            raise ValueError("Invalid file identifier")
+        names[digest + upload_extension(name)] = name
+    if not manifest.exists():
+        # Old indexes already have working copies named after the originals.
+        existing = {p.name for p in dest.iterdir()}
+        if existing and existing == set(names.values()):
+            return
+        _write(manifest, json.dumps(names))
+    for key in names:
+        original = root / "uploads" / key.split(".")[0]
+        storage.restore(original)
+        if not (dest / key).exists():
+            shutil.copyfile(original, dest / key)
 
 
 def _prune_cache(root, keep, vectors):
@@ -63,6 +88,9 @@ def detach(chat, digest, files, revision, worker):
         worker.stop()
 
     keep = {f["digest"][:16]: f["name"] for f in files}
+    retained_names = set(keep.values()) | {
+        f["digest"] + upload_extension(f["name"]) for f in files
+    }
     target = version(files)
     vectors = set()
     obsolete = []
@@ -99,7 +127,10 @@ def detach(chat, digest, files, revision, worker):
         if (
             not docs
             or len(remaining) != len(docs)
-            or any(p.name not in keep.values() for p in (folder / "mydir").glob("*"))
+            or any(
+                p.name != ".names" and p.name not in retained_names
+                for p in (folder / "mydir").glob("*")
+            )
         ):
             obsolete.append(key)
 

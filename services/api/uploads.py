@@ -12,10 +12,20 @@ IMAGES = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp"}
 TEXT = {".txt", ".csv", ".json", ".xml", ".html"}
 
 
-def pages(name: str, data: bytes) -> int:
-    if not re.fullmatch(r"[\w ()+.,-]{1,150}", name) or name.startswith("."):
-        raise ValueError("Rename the file using letters, numbers, spaces or dashes.")
+def upload_extension(name: str) -> str:
+    # The display name never becomes a filesystem path.
+    if not isinstance(name, str) or re.search(r"[/\\\x00-\x1f\x7f]", name):
+        raise ValueError("Choose a file without a folder path or control characters.")
     ext = Path(name).suffix.lower()
+    if ext not in IMAGES | TEXT | {".pdf", ".docx", ".xlsx", ".pptx"}:
+        raise ValueError(
+            "Use PDF, DOCX, XLSX, PPTX, text, CSV, HTML, XML, JSON or an image."
+        )
+    return ext
+
+
+def pages(name: str, data: bytes) -> int:
+    ext = upload_extension(name)
     if not data:
         raise ValueError("This file is empty.")
     if ext == ".pdf":
@@ -57,6 +67,4 @@ def pages(name: str, data: bytes) -> int:
             files = [f for f in z.namelist() if re.fullmatch(pattern, f)]
             if files:
                 return len(files)
-    raise ValueError(
-        "Use PDF, DOCX, XLSX, PPTX, text, CSV, HTML, XML, JSON or an image."
-    )
+    raise ValueError("No readable slides or worksheets found.")

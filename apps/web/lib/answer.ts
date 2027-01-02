@@ -3,7 +3,7 @@ export type Source = { file: string; page: string };
 // Extract resolved citations before Markdown interprets their pipes as table cells.
 // Leave code examples and link labels untouched.
 const citation =
-  /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)|\[(?:([^\[\]|\n]+?)\s*\\?\|\s*)?(Pages? \d+(?:[-–]\d+)?|Page unavailable)\](?!\()/g;
+  /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)|\[(?:((?:[^\[\]\n]|\[[^\[\]\n]*\])+?)\s*\\?\|\s*)?(Pages? \d+(?:[-–]\d+)?|Page unavailable)\](?!\()/g;
 
 export function formatAnswer(text: string) {
   const sources: Source[] = [];

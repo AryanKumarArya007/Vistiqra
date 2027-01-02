@@ -123,7 +123,7 @@ export function pastedFiles(
     const suffix = dot > 0 ? name.slice(dot) : "";
     for (let n = 2; names.has(name.toLowerCase()); n++) {
       const ending = " (" + n + ")" + suffix;
-      name = stem.slice(0, Math.max(1, 150 - ending.length)) + ending;
+      name = stem + ending;
     }
     names.add(name.toLowerCase());
     return name === file.name
