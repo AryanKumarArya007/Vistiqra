@@ -6,7 +6,7 @@ from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from .tables import table_documents, index_grid
-from .grid import sheet_grids, word_grid
+from .grid import sheet_grids, word_grid, visual_grids
 from docx.table import Table as WordTable
 from .vision import smart_image_to_text
 from docx import Document as DocxDocument
@@ -87,7 +87,11 @@ def load_docx(docx_path):
                 for image in drawing.iter(qn("a:blip")):
                     rid = image.get(qn("r:embed"))
                     if rid and rid in part.related_parts:
-                        text.append(_picture(part.related_parts[rid].blob))
+                        result = _picture(part.related_parts[rid].blob)
+                        text.append(result)
+                        for grid in visual_grids(result):
+                            table_id += 1
+                            index_grid(grid, 1, table_id, os.path.basename(docx_path))
     return [
         Document(
             page_content="\n".join(text), metadata={"source": docx_path, "page": 0}

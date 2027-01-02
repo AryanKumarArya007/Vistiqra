@@ -47,6 +47,23 @@ class Grids(TestCase):
         )
         self.assertEqual(table_documents[-1].metadata["source_row"], 6)
 
+    def test_named_tables_touching_in_one_sheet(self):
+        from openpyxl.worksheet.table import Table
+
+        w = Workbook()
+        s = w.active
+        s.append(["Item", "Units", "Item", "Units"])
+        s.append(["Cup", 4, "Pen", 9])
+        s.add_table(Table(displayName="Office", ref="A1:B2"))
+        s.add_table(Table(displayName="School", ref="C1:D2"))
+        path = self.path / "two.xlsx"
+        w.save(path)
+        self.office.load_xlsx(str(path))
+        self.assertEqual(
+            [r.metadata["table_title"] for r in table_documents], ["Office", "School"]
+        )
+        self.assertEqual(_cells(table_documents[1])[1][2], "9")
+
     def test_word_merged_rows_and_columns(self):
         d = Document()
         d.add_paragraph("Quarterly sales")
@@ -94,3 +111,26 @@ class Grids(TestCase):
             _cells(table_documents[1]),
             [(0, "Region", "North"), (1, "Q1 / Sales", "60"), (2, "Q1 / Fees", "")],
         )
+
+    def test_visual_table_keeps_only_complete_rows(self):
+        from rag.grid import visual_grids
+
+        data = "| Category | Cost |\n|---|---|\n| Retail | 19 |"
+        self.assertEqual(next(visual_grids(data)).rows[1], ["Retail", "19"])
+        self.assertEqual(list(visual_grids(data + "\n| Incomplete |")), [])
+        self.assertEqual(list(visual_grids(data + "\n| ... | ... |")), [])
+
+    def test_merged_pdf_query_uses_all_rows(self):
+        from rag.catalog import catalog
+        from rag.sections import Sections
+        from rag.quick_tables import Lookup, quick_answer
+
+        self.test_pdf_geometry_distinguishes_blank_from_merged()
+        for i, doc in enumerate(table_documents):
+            doc.metadata.update(start_page=1, end_page=1, stable_id=str(i))
+        tables = catalog(table_documents, Sections(table_documents))
+        result = quick_answer(
+            "Total Q1 sales for North", [Lookup(t) for t in tables], []
+        )
+        self.assertIn("| 110 |", result)
+        self.assertIn("[a.pdf | Page 1]", result)

@@ -53,6 +53,16 @@ def _index(chunks):
         headers = _columns(left[0])
         if not headers or headers != _columns(right[0]):
             continue
+        left_title = left[0].metadata.get("table_title")
+        right_title = right[0].metadata.get("table_title")
+        if (
+            left_title
+            and right_title
+            and left_title != right_title
+            and left_title != f"Table {left[0].metadata['table_id']}"
+            and right_title != f"Table {right[0].metadata['table_id']}"
+        ):
+            continue
         chain = chains.setdefault(get_dedup_key(left[0]), [left])
         chain.append(right)
         chains[get_dedup_key(right[0])] = chain

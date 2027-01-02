@@ -1,5 +1,5 @@
 from .tables import index_grid
-from .grid import pdf_grid
+from .grid import pdf_grid, visual_grids
 from .progress import report
 from .tables import detect_table_title
 from .tables import table_to_markdown
@@ -125,6 +125,7 @@ def load_pdf_with_ocr(pdf_path):
                 # Native numbers, names and links remain authoritative on mixed pages.
                 if " ".join(text.split()) != " ".join(page_text.split()):
                     page_text = text + "\n\n" + page_text
+            native_tables = 0
             if text:
                 try:
                     plumber_page = pdf_plumber.pages[page_num]
@@ -152,6 +153,7 @@ def load_pdf_with_ocr(pdf_path):
                             table_idx + 1,
                             os.path.basename(pdf_path),
                         )
+                        native_tables += 1
                         markdown_table = table_to_markdown(grid.rows)
 
                         if markdown_table.strip():
@@ -159,6 +161,10 @@ def load_pdf_with_ocr(pdf_path):
 
                 except Exception as exc:
                     print(f"Table extraction failed on page {page_num+1}: {exc}")
+            if not native_tables and images and "[VISION ANALYSIS -" in page_text:
+                visual_text = page_text.split("[VISION ANALYSIS -", 1)[1]
+                for i, grid in enumerate(visual_grids(visual_text), 1):
+                    index_grid(grid, page_num + 1, i, os.path.basename(pdf_path))
             docs.append(Document(page_content=page_text, metadata={"page": page_num}))
             report(f"Processed {os.path.basename(pdf_path)} ({page_num+1}/{len(pdf)})")
     return docs

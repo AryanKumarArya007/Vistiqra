@@ -99,6 +99,39 @@ def _regions(points):
                 yield block
 
 
+def _sheet_regions(sheet, values):
+    """Respect adjacent named Excel tables, but ignore a style applied to a subrange."""
+    from openpyxl.utils import range_boundaries
+
+    remaining = set(values)
+    ranges = [(name, range_boundaries(ref)) for name, ref in sheet.tables.items()]
+    for name, (left, top, right, bottom) in ranges:
+        # A partial table format inside an otherwise continuous data set
+        # must not remove those rows from the enclosing table.
+        if (
+            left > 1
+            and (top, left - 1) in values
+            and not any(
+                b == top and c == left - 1 and d == bottom for _, (a, b, c, d) in ranges
+            )
+        ) or (
+            top > 1
+            and (top - 1, left) in values
+            and not any(
+                a == left and c == right and d == top - 1 for _, (a, b, c, d) in ranges
+            )
+        ):
+            continue
+        points = [
+            (r, c) for r, c in remaining if top <= r <= bottom and left <= c <= right
+        ]
+        if points and all((top, c) in values for c in range(left, right + 1)):
+            remaining.difference_update(points)
+            yield points, name
+    for block in _regions(list(remaining)):
+        yield block, None
+
+
 def sheet_grids(sheet):
     # Sparse iteration avoids materializing entire rectangles of styled empty cells.
     values = {}
@@ -116,7 +149,7 @@ def sheet_grids(sheet):
         merges.append(m)
         for r, c in m.cells:
             values.setdefault((r, c), None)
-    for points in _regions(list(values)):
+    for points, table_name in _sheet_regions(sheet, values):
         rs, cs = zip(*points)
         top, bottom, left, right = min(rs), max(rs), min(cs), max(cs)
         rows = [
@@ -133,7 +166,7 @@ def sheet_grids(sheet):
             for m in merges
             if top <= m.min_row <= bottom and left <= m.min_col <= right
         ]
-        title = sheet.title
+        title = table_name or sheet.title
         if len(rows) > 2 and sum(v is not None for v in rows[0]) == 1 and right > left:
             title = str(next(v for v in rows[0] if v is not None))
             rows = rows[1:]
@@ -174,3 +207,30 @@ def pdf_grid(table, title):
         if h > 1 or w > 1:
             spans.append((r, c, h, w))
     return normalize(table.extract(), spans, title)
+
+
+def visual_grids(text):
+    """Only accept complete, rectangular Markdown tables from visual extraction."""
+    import re
+
+    def cells(line):
+        return [
+            v.strip().replace(r"\|", "|")
+            for v in re.split(r"(?<!\\)\|", line.strip()[1:-1])
+        ]
+
+    block = []
+    for line in [*text.splitlines(), ""]:
+        if line.strip().startswith("|") and line.strip().endswith("|"):
+            block.append(cells(line))
+            continue
+        if (
+            len(block) > 2
+            and len(block[0]) > 1
+            and all(block[0])
+            and all(len(row) == len(block[0]) for row in block)
+            and all(re.fullmatch(r":?-{3,}:?", v) for v in block[1])
+            and not any(v in {"...", "…"} for row in block for v in row)
+        ):
+            yield normalize([block[0], *block[2:]], title="Scanned table")
+        block = []
