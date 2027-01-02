@@ -1,22 +1,22 @@
+import { readAction } from "@/lib/request-guard";
 import { python, Problem } from "@/lib/chats";
 
 export const maxDuration = 300;
 export async function POST(request: Request) {
   try {
-    const origin = request.headers.get("origin");
+    const body = await readAction(request);
+    if (body instanceof Response) return body;
+    const { query, history = [], warm } = body;
     if (
-      request.headers.get("content-type") !== "application/json" ||
-      (origin &&
-        origin !== new URL(process.env.BETTER_AUTH_URL || request.url).origin)
+      !Array.isArray(history) ||
+      (warm !== undefined && typeof warm !== "boolean")
     )
-      throw new Problem("Invalid request.", 403);
-    const { query, history = [], warm } = await request.json();
+      throw new Problem("Invalid demo request.");
     if (
       !warm &&
       (typeof query !== "string" ||
         !query.trim() ||
         query.length > 3000 ||
-        !Array.isArray(history) ||
         history.length > 10 ||
         history.some(
           (m, i) =>

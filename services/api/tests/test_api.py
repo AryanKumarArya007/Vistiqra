@@ -1,4 +1,4 @@
-import os, tempfile, time, hashlib
+import os, tempfile, time, hashlib, json
 from pathlib import Path
 from unittest.mock import patch, Mock
 import unittest, jwt
@@ -73,8 +73,14 @@ class Processing(unittest.TestCase):
         ) as persist:
             worker.start.side_effect = [False, True]
             worker.status = "private filename"
+            payload = json.dumps({"files": [], "prepare_only": True}).encode()
             token = jwt.encode(
-                dict(chat="a" * 24, op="ask", exp=time.time() + 60),
+                dict(
+                    chat="a" * 24,
+                    op="ask",
+                    exp=time.time() + 60,
+                    bodyHash=hashlib.sha256(payload).hexdigest(),
+                ),
                 "k" * 40,
                 algorithm="HS256",
             )
@@ -84,7 +90,7 @@ class Processing(unittest.TestCase):
                     TestClient(main.app)
                     .post(
                         "/ask",
-                        json={"files": [], "prepare_only": True},
+                        content=payload,
                         headers={"Authorization": "Bearer " + token},
                     )
                     .json()
@@ -114,13 +120,19 @@ class Processing(unittest.TestCase):
             "start",
             side_effect=WorkerFailure("document indexing", "ValueError"),
         ):
+            payload = json.dumps({"files": []}).encode()
             token = jwt.encode(
-                dict(chat="a" * 24, op="ask", exp=time.time() + 60),
+                dict(
+                    chat="a" * 24,
+                    op="ask",
+                    exp=time.time() + 60,
+                    bodyHash=hashlib.sha256(payload).hexdigest(),
+                ),
                 "k" * 40,
                 algorithm="HS256",
             )
             response = TestClient(main.app).post(
-                "/ask", json={"files": []}, headers={"Authorization": "Bearer " + token}
+                "/ask", content=payload, headers={"Authorization": "Bearer " + token}
             )
             self.assertEqual(response.status_code, 503)
             self.assertIn("document indexing", response.json()["detail"])

@@ -62,12 +62,19 @@ class Demo(unittest.TestCase):
 
             def post(op="demo", **body):
                 token = jwt.encode(
-                    dict(op=op, chat="b" * 24, exp=time.time() + 60),
+                    dict(
+                        op=op,
+                        chat="b" * 24,
+                        exp=time.time() + 60,
+                        bodyHash=hashlib.sha256(json.dumps(body).encode()).hexdigest(),
+                    ),
                     key,
                     algorithm="HS256",
                 )
                 return client.post(
-                    "/demo", json=body, headers={"Authorization": "Bearer " + token}
+                    "/demo",
+                    content=json.dumps(body).encode(),
+                    headers={"Authorization": "Bearer " + token},
                 )
 
             self.assertEqual(post("ask").status_code, 401)

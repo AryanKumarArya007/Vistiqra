@@ -61,6 +61,8 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r services/api/requirements.txt
 ```
 
+Keep SERVICE_SECRET identical in the Python and Next.js environments. Restart both services together when updating the request signing protocol. Keep MAX_UPLOAD_BYTES identical as well. It defaults to 100 MiB per file to bound memory usage. The chat and demo routes accept up to 256 KiB of JSON metadata. The internal document service accepts up to 4 MiB for signed JSON including conversation history.
+
 Enter your Groq key in the root **.env** as AI_API_KEY. Keep AI_PROVIDER set to groq to use the existing defaults. Add optional backup credentials in AI_API_KEY_2 through AI_API_KEY_6 in the same file. Restart the Python API after editing. All keys must belong to the configured provider and endpoint. Never put them in the web environment. Text and vision each advance through the keys on HTTP 429 or 401, skipping duplicates and cooling-down keys. Groq [limits](https://console.groq.com/docs/rate-limits) apply across an organization. When all keys are limited, text requests can wait up to 20 seconds for one more pass. Longer cooldowns can require resubmitting the question. Local MiniLM embeddings use no Groq quota. To use an OpenAI-compatible service, set AI_PROVIDER to openai and configure AI_BASE_URL, AI_TEXT_MODEL, AI_VISION_MODEL and AI_API_KEY. The endpoint must support chat and image input.
 
 Generate three different secrets using the command below, once per secret.

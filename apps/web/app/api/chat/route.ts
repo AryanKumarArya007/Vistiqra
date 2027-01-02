@@ -1,3 +1,4 @@
+import { readAction } from "@/lib/request-guard";
 import { after } from "next/server";
 import { cookies } from "next/headers";
 import { ObjectId } from "mongodb";
@@ -23,16 +24,15 @@ import {
 } from "@/lib/chats";
 
 export const maxDuration = 300;
-const json = Response.json.bind(Response);
+const json = (value: unknown, init?: ResponseInit) =>
+  Response.json(value, {
+    ...init,
+    headers: { "Cache-Control": "private, no-store" },
+  });
 export async function POST(request: Request) {
   try {
-    if (
-      request.headers.get("content-type") !== "application/json" ||
-      (request.headers.get("origin") &&
-        request.headers.get("origin") !==
-          new URL(process.env.BETTER_AUTH_URL || request.url).origin)
-    )
-      throw new Problem("Invalid request origin.", 403);
+    const body = await readAction(request);
+    if (body instanceof Response) return body;
     const {
       op,
       id,
@@ -45,7 +45,8 @@ export async function POST(request: Request) {
       size,
       page,
       original,
-    } = await request.json();
+    } = body;
+    if (typeof op !== "string") throw new Problem("Invalid action.");
     const config = { google, emailReady, configured: configured() };
     if (!configured()) {
       if (op === "init") return json({ ...config, user: null, recent: [] });
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
     }
     const jar = await cookies();
     let token = jar.get("vistiqra-guest")?.value;
-    if (!token) {
+    if (!token || !/^[a-f0-9]{64}$/.test(token)) {
       token = randomBytes(32).toString("hex");
       jar.set("vistiqra-guest", token, {
         httpOnly: true,
@@ -254,6 +255,7 @@ export async function POST(request: Request) {
         const file = chat.files.find((f) => f.digest === digest);
         if (!file) throw new Problem("Attachment no longer available.", 404);
         if (
+          typeof page !== "number" ||
           !Number.isSafeInteger(page) ||
           page < 1 ||
           (page > file.pages && !/\.csv$/i.test(file.name))
@@ -270,6 +272,7 @@ export async function POST(request: Request) {
         const response = await fetch(api() + "/preview", {
           method: "POST",
           cache: "no-store",
+          redirect: "error",
           signal: request.signal,
           headers: { Authorization: "Bearer " + token },
         });
@@ -373,6 +376,8 @@ export async function POST(request: Request) {
           return update({ title: name.trim().slice(0, 80) });
         break;
       case "detach": {
+        if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest))
+          throw new Problem("Invalid attachment.");
         const changes = withoutFile(chat, name, digest);
         if (!changes)
           throw new Problem("File no longer attached. Reload this chat.", 409);
@@ -395,6 +400,9 @@ export async function POST(request: Request) {
         if (op === "attach" && !file) throw new Problem("Upload expired.");
         if (
           typeof filename !== "string" ||
+          !filename.trim() ||
+          Buffer.byteLength(filename) > 1024 ||
+          /[\\/\u0000-\u001f\u007f]/.test(filename) ||
           typeof hash !== "string" ||
           !/^[a-f0-9]{64}$/.test(hash)
         )
@@ -417,8 +425,14 @@ export async function POST(request: Request) {
             indexed: false,
             title: chat.title === "New chat" ? filename : chat.title,
           });
-        if (!Number.isSafeInteger(size) || size <= 0)
+        if (
+          typeof size !== "number" ||
+          !Number.isSafeInteger(size) ||
+          size <= 0
+        )
           throw new Problem("Select a non-empty file.");
+        if (size > Number(process.env.MAX_UPLOAD_BYTES || 104857600))
+          throw new Problem("File exceeds the server upload limit.", 413);
         await quota("uploads", limits.uploads);
         return json({
           url: api() + "/upload",

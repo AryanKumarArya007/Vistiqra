@@ -7,6 +7,7 @@ from jobs import drive_jobs
 import re
 import time
 import hashlib
+import json
 import threading
 from collections import deque
 from contextlib import asynccontextmanager
@@ -51,7 +52,7 @@ async def lifespan(app):
         worker.stop()
 
 
-app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[os.getenv("WEB_ORIGIN", "http://localhost:3000")],
@@ -69,16 +70,23 @@ def secret():
 
 def claims(request, operation):
     try:
+        auth = request.headers.get("authorization", "")
+        if not auth.startswith("Bearer "):
+            raise jwt.InvalidTokenError()
         data = jwt.decode(
-            request.headers.get("authorization", "").removeprefix("Bearer "),
+            auth[7:],
             secret(),
             algorithms=["HS256"],
             options={"require": ["exp", "chat", "op"]},
         )
-        if data["op"] != operation or not re.fullmatch("[a-f0-9]{24}", data["chat"]):
+        if (
+            data["op"] != operation
+            or not isinstance(data["chat"], str)
+            or not re.fullmatch("[a-f0-9]{24}", data["chat"])
+        ):
             raise jwt.InvalidTokenError()
         return data
-    except jwt.InvalidTokenError:
+    except (jwt.InvalidTokenError, TypeError, ValueError, OverflowError):
         raise HTTPException(401, "Permission expired. Try again.")
 
 
@@ -136,11 +144,17 @@ def save(data, body):
 @app.post("/upload")
 async def upload(request: Request):
     data = claims(request, "upload")
+    if type(data.get("bytes")) is not int or not 0 < data["bytes"] <= int(
+        os.getenv("MAX_UPLOAD_BYTES", "104857600")
+    ):
+        raise HTTPException(413, "File exceeds the server upload limit.")
     body = bytearray()
     async for chunk in request.stream():
         if len(body) + len(chunk) > data["bytes"]:
             raise HTTPException(413, "File size changed. Retry the upload.")
         body.extend(chunk)
+    if len(body) != data["bytes"]:
+        raise HTTPException(400, "File size changed. Retry the upload.")
     return await run_in_threadpool(save, data, bytes(body))
 
 
@@ -183,16 +197,35 @@ def preview(request: Request):
         )
 
 
+async def signed_json(request, operation):
+    # Verify the operation before buffering any request data.
+    data = claims(request, operation)
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > 4 * 1024 * 1024:
+            raise HTTPException(413, "Request too large.")
+        raw.extend(chunk)
+    if hashlib.sha256(raw).hexdigest() != data.get("bodyHash"):
+        raise HTTPException(401, "Request verification failed.")
+    try:
+        body = json.loads(raw)
+        if not isinstance(body, dict):
+            raise ValueError()
+    except (ValueError, RecursionError):
+        raise HTTPException(400, "Invalid request.")
+    return data["chat"], body
+
+
 @app.post("/ask")
-def ask(request: Request, body: dict):
-    data = claims(request, "ask")
-    return process_question(body, data["chat"])
+async def ask(request: Request):
+    chat, body = await signed_json(request, "ask")
+    return await run_in_threadpool(process_question, body, chat)
 
 
 @app.post("/demo")
-def demo(request: Request, body: dict):
-    claims(request, "demo")
-    return process_question(body, None)
+async def demo(request: Request):
+    _, body = await signed_json(request, "demo")
+    return await run_in_threadpool(process_question, body, None)
 
 
 def demo_question(body):
@@ -221,7 +254,9 @@ def demo_question(body):
 
 def process_question(body, chat):
     if not (os.getenv("AI_API_KEY") or os.getenv("GROQ_API_KEY")):
-        raise HTTPException(503, "The AI service is unavailable. Please try again later.")
+        raise HTTPException(
+            503, "The AI service is unavailable. Please try again later."
+        )
     if not lock.acquire(timeout=4):
         raise HTTPException(429, "The document worker is busy. Try again shortly.")
     try:
@@ -304,7 +339,6 @@ def process_question(body, chat):
         print(
             "Worker failure",
             type(exc).__name__,
-            str(exc) if isinstance(exc, RuntimeError) else "",
         )
         worker.stop()
         raise HTTPException(
@@ -321,10 +355,8 @@ def process_question(body, chat):
 
 @app.post("/detach")
 async def remove_attachment(request: Request):
-    data = claims(request, "detach")
-    if hashlib.sha256(await request.body()).hexdigest() != data.get("bodyHash"):
-        raise HTTPException(401, "Invalid removal request.")
-    return await run_in_threadpool(remove_signed, data["chat"], await request.json())
+    chat, body = await signed_json(request, "detach")
+    return await run_in_threadpool(remove_signed, chat, body)
 
 
 def remove_signed(chat, data):

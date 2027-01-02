@@ -151,12 +151,12 @@ export async function quota(key: string, limit: number, guest = false) {
 }
 export async function python(op: string, id: string, body: object = {}) {
   const payload = JSON.stringify(body);
-  const claims =
-    op === "detach"
-      ? { bodyHash: createHash("sha256").update(payload).digest("hex") }
-      : {};
+  const claims = ["ask", "demo", "detach"].includes(op)
+    ? { bodyHash: createHash("sha256").update(payload).digest("hex") }
+    : {};
   const response = await fetch(api() + "/" + op, {
     method: "POST",
+    redirect: "error",
     headers: {
       "Content-Type": "application/json",
       Authorization: "Bearer " + ticket(op, id, claims),
