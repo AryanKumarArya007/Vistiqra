@@ -63,7 +63,7 @@ with open(os.devnull, "w", encoding="utf8") as sink, contextlib.redirect_stdout(
     shared = source.parent / "shared" / Path(CACHE_DIR).name / "pages"
     legacy = source / "cache" / "pages"
 
-    def replay(path):
+    def replay(path, layout=None):
         key = hash_bytes(Path(path).read_bytes())
         calls.append(key)
         time.sleep(0.5)

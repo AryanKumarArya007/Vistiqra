@@ -60,7 +60,7 @@ def render_preview(data, name, page, *, layout=False, ocr=None):
                 return JSONResponse(
                     dict(
                         image="data:image/jpeg;base64," + encoded,
-                        words=pdf_layout(sheet) or ocr or [],
+                        words=pdf_layout(sheet) + (ocr or []),
                     )
                 )
             return Response(bitmap.tobytes("png"), media_type="image/png")

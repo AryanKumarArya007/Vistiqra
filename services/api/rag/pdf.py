@@ -9,7 +9,7 @@ import os
 import pdfplumber
 
 
-from .page_queue import ordered_pages
+from .page_queue import CroppedImage, ordered_pages
 
 
 def _decorative(rect, bounds):
@@ -26,7 +26,7 @@ def _decorative(rect, bounds):
     )
 
 
-def _needs_visual(page, text):
+def _visual_region(page, text):
     bounds = page.rect * page.derotation_matrix
     images = [fitz.Rect(info["bbox"]) & bounds for info in page.get_image_info()]
     images = [rect for rect in images if not rect.is_empty]
@@ -35,17 +35,17 @@ def _needs_visual(page, text):
         or "(cid:" in text
         or sum("\ue000" <= c <= "\uf8ff" for c in text) > max(2, len(text) // 20)
     ):
-        return True
-    if images and (
-        not text
-        or any(not _decorative(r, bounds) for r in images)
-        or sum(r.get_area() for r in images) > 0.04 * bounds.get_area()
-    ):
-        return True
+        return page.rect
+    figures = [r for r in images if not text or not _decorative(r, bounds)]
+    if not figures and sum(r.get_area() for r in images) > 0.04 * bounds.get_area():
+        return page.rect
+    if len(figures) > 1 or (figures and not text):
+        return page.rect
     # Ignore rules and ordinary table borders. Look for vector charts,
     # curves, arrows and groups of boxes even on text-rich pages.
     boxes = []
-    for path in page.get_drawings():
+    drawings = page.get_drawings()
+    for path in drawings:
         rect = path["rect"]
         if text and _decorative(rect, bounds):
             continue
@@ -53,7 +53,7 @@ def _needs_visual(page, text):
             if item[0] == "l":
                 a, b = item[1:3]
                 if abs(a.x - b.x) > 1 and abs(a.y - b.y) > 1:
-                    return True
+                    return page.rect
             elif item[0] == "re":
                 box = item[1]
                 if (
@@ -69,10 +69,26 @@ def _needs_visual(page, text):
                         continue
                     boxes.append(box)
             elif max(rect.width, rect.height) > 3:
-                return True
+                return page.rect
     if len(boxes) >= 2:
-        return True
-    return not text and bool(boxes or page.get_contents())
+        return page.rect
+    if not text and (boxes or page.get_contents()):
+        return page.rect
+    if not figures:
+        return None
+    # Preserve the entire scene for scans, overlays, annotations and connectors.
+    figure = figures[0]
+    if (
+        figure.get_area() > bounds.get_area() * 0.65
+        or drawings
+        or page.first_annot is not None
+        or page.rotation
+    ):
+        return page.rect
+    padded = (figure + (-6, -6, 6, 6)) & bounds
+    if any(padded.intersects(fitz.Rect(word[:4])) for word in page.get_text("words")):
+        return page.rect
+    return padded
 
 
 def _render(pdf):
@@ -81,12 +97,19 @@ def _render(pdf):
 
     for number, page in enumerate(pdf):
         text = page.get_text().strip()
-        visual = _needs_visual(page, text)
-        event("pdf_route", page=number + 1, visual=visual)
+        clip = _visual_region(page, text)
         png = None
-        if visual:
-            png = page.get_pixmap(matrix=fitz.Matrix(3, 3)).tobytes("png")
-        yield number, text, visual, png
+        cropped = clip is not None and clip != page.rect
+        if clip is not None:
+            pix = page.get_pixmap(matrix=fitz.Matrix(3, 3), clip=clip)
+            png = pix.tobytes("png")
+            if cropped:
+                w, h = page.rect.width * 3, page.rect.height * 3
+                png = CroppedImage(
+                    png, (pix.x / w, pix.y / h, pix.width / w, pix.height / h)
+                )
+        event("pdf_route", page=number + 1, visual=clip is not None, cropped=cropped)
+        yield number, text, clip is not None, png
 
 
 def load_pdf_with_ocr(pdf_path):

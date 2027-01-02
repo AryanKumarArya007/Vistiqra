@@ -53,6 +53,59 @@ class Routing(unittest.TestCase):
             self.assertEqual("Order AC-021" in d.page_content, i != 3)
             self.assertEqual("diagram evidence" in d.page_content, i in (2, 3, 4))
 
+    def test_repeated_isolated_figure_keeps_page_text_and_highlight_position(self):
+        import json
+        from preview import render_preview
+
+        path = self.root / "figures.pdf"
+        with fitz.open() as f:
+            for i, y in enumerate([150, 300]):
+                p = f.new_page(width=400, height=500)
+                p.insert_text((30, 50), f"Reference {i}")
+                p.insert_image(fitz.Rect(100, y, 300, y + 100), filename=self.pic)
+            f.save(path)
+
+        def read_figure(path, layout):
+            with Image.open(path) as img:
+                self.assertEqual(img.size, (636, 336))
+            layout.append(["Result", 50, 50, 10, 10])
+            return "Result 72"
+
+        with patch.object(vision, "PAGE_CACHE_DIR", str(self.root)), patch.object(
+            vision, "_smart_image_to_text_uncached", side_effect=read_figure
+        ) as extract:
+            docs = pdf.load_pdf_with_ocr(str(path))
+        extract.assert_called_once()
+        for i, doc in enumerate(docs):
+            self.assertIn(f"Reference {i}", doc.page_content)
+            self.assertIn("Result 72", doc.page_content)
+            layout = json.loads((self.root / f"layout-{i+1}.json").read_text())
+            self.assertAlmostEqual(layout[0][1], 50)
+            self.assertAlmostEqual(layout[0][2], 40 + 30 * i)
+            response = render_preview(
+                path.read_bytes(), path.name, i + 1, layout=True, ocr=layout
+            )
+            words = json.loads(response.body)["words"]
+            self.assertEqual(words[0][0], "Reference")
+            self.assertEqual(words[-1][0], "Result")
+
+    def test_preserve_whole_diagram_when_visual_context_extends_outside_picture(self):
+        with fitz.open() as f:
+            for case in ("arrow", "overlay", "scan", "rotated", "multiple"):
+                p = f.new_page(width=400, height=500)
+                p.insert_image(fitz.Rect(100, 150, 300, 250), filename=self.pic)
+                if case != "scan":
+                    p.insert_text((20, 70), "Context")
+                if case == "arrow":
+                    p.draw_line((30, 80), (180, 200))
+                elif case == "overlay":
+                    p.insert_text((120, 180), "label")
+                elif case == "rotated":
+                    p.set_rotation(90)
+                elif case == "multiple":
+                    p.insert_image(fitz.Rect(100, 300, 300, 400), filename=self.pic)
+                self.assertEqual(pdf._visual_region(p, p.get_text()), p.rect, case)
+
     def test_ocr_needs_confidence_and_coverage(self):
         img = Image.new("RGB", (500, 500), "white")
         draw = ImageDraw.Draw(img)

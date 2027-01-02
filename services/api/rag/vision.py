@@ -9,6 +9,8 @@ from .metrics import event
 from .scheduler import transient
 from .vision_limit import IncompleteVision, describe
 from threading import Lock
+from pathlib import Path
+import re
 
 _image_locks = [Lock() for _ in range(64)]
 import base64
@@ -86,7 +88,7 @@ def analyze_image_with_vision_llm(image_path):
         return None
 
 
-def _smart_image_to_text_uncached(image_path: str) -> str:
+def _smart_image_to_text_uncached(image_path: str, layout=None) -> str:
     from .routing import scan_candidate, confident_prose
 
     extracted = ""
@@ -95,7 +97,7 @@ def _smart_image_to_text_uncached(image_path: str) -> str:
         try:
             from .ocr import recognize
 
-            lines, page = recognize(image_path, PAGE_CACHE_DIR)
+            lines, page = recognize(image_path, layout)
             extracted = "\n".join(lines)
             if confident_prose(image_path, page):
                 event("local_text")
@@ -110,13 +112,13 @@ def _smart_image_to_text_uncached(image_path: str) -> str:
     if not extracted:
         from .ocr import lines
 
-        extracted = "\n".join(lines(image_path, PAGE_CACHE_DIR))
+        extracted = "\n".join(lines(image_path, layout))
     if not extracted.strip():
         raise IncompleteVision()
     return extracted
 
 
-def smart_image_to_text(image_path: str) -> str:
+def smart_image_to_text(image_path: str, *, region=(0.0, 0.0, 1.0, 1.0)) -> str:
     """
     Cache-wrapped entry point. Keyed by the image's own content hash,
     so this works identically for full PDF-page renders (per-page
@@ -132,7 +134,24 @@ def smart_image_to_text(image_path: str) -> str:
     cache_path = os.path.join(PAGE_CACHE_DIR, f"{image_hash}.json")
 
     with _image_locks[int(image_hash[:2], 16) % len(_image_locks)]:
-        return _cached_page(image_path, image_hash, cache_path)
+        result = _cached_page(image_path, image_hash, cache_path)
+    # A repeated figure can occur at different offsets on different pages.
+    match = re.fullmatch(r"page-(\d+)\.png", Path(image_path).name)
+    if match and result.get("layout"):
+        left, top, width, height = region
+        layout = [
+            [
+                word,
+                left * 100 + x * width,
+                top * 100 + y * height,
+                w * width,
+                h * height,
+            ]
+            for word, x, y, w, h in result["layout"]
+        ]
+        number = int(match[1]) + 1
+        save_json_cache(Path(PAGE_CACHE_DIR) / f"layout-{number}.json", layout)
+    return result["text"]
 
 
 def _cached_page(image_path, image_hash, cache_path):
@@ -140,10 +159,10 @@ def _cached_page(image_path, image_hash, cache_path):
     if cached is not None:
         print(f"  [cache] OCR/Vision hit for image {image_hash}")
         event("page_cache_hit")
-        return cached["text"]
+        return cached
 
-    text = _smart_image_to_text_uncached(image_path)
-
-    save_json_cache(cache_path, {"text": text})
-
-    return text
+    layout = []
+    text = _smart_image_to_text_uncached(image_path, layout)
+    result = {"text": text, "layout": layout}
+    save_json_cache(cache_path, result)
+    return result
