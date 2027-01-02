@@ -2,6 +2,14 @@
 
 The chat starts preparation after an upload batch finishes. Typing remains available. An early question waits on the current preparation job. Leaving the chat stops its browser polling. The backend can finish work already underway. Once extraction completes, small chats with no detected tables can send all passages directly to the answer model. Larger chats use MiniLM-L12, keyword search and reranking.
 
+## Long text documents
+
+The API accepts unlocked PDFs through 1,000 pages. Selectable prose without drawings skips grid detection. Dense indexing saves up to 64 passages per batch and reports progress. Retrying an interrupted import with the same local index reuses saved passage IDs. A chat containing one PDF without detected tables can answer explicit requests such as “Summarize pages 998–1000” directly from those pages when they fit within six pages and 15,000 characters. Other questions use the regular retrieval path.
+
+A local four-thread CPU run with a synthetic 1,000-page text PDF (2,000 passages) took 162 seconds to build the index and 0.37 seconds to reopen it. Hybrid search and reranking located distinct facts on pages 1, 500 and 1,000 in 1.6–3.2 seconds per query with supplied query variants. These measurements exclude upload, application startup and hosted model calls. Dense pages, scans and illustrations can take longer.
+
+## Page routing
+
 Two page workers can overlap requests. Rendering, table extraction and final assembly retain page order. Both workers share one request budget. Set `VISION_RPM` in the backend environment to override the default of 10. Provider limits may still apply. The router selects a path for each page or embedded image.
 
 - PDFs keep selectable text and table extraction, including on short pages. Small margin graphics beside native text are treated as decoration. An isolated image on a text page gets a 3× render of just its region with a small margin. The full page is retained for scans, multiple figures, vector drawings, overlaid labels, rotations or suspicious text encodings. Native text stays alongside visual results. Identical rendered figures within a file share extraction results, and OCR coordinates are mapped back to each page.

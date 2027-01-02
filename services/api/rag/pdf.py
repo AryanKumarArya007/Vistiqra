@@ -8,6 +8,7 @@ from langchain_core.documents import Document
 import fitz
 import os
 import pdfplumber
+from contextlib import ExitStack
 
 
 from .page_queue import CroppedImage, ordered_pages
@@ -27,7 +28,7 @@ def _decorative(rect, bounds):
     )
 
 
-def _visual_region(page, text):
+def _visual_region(page, text, drawings=None):
     bounds = page.rect * page.derotation_matrix
     images = [fitz.Rect(info["bbox"]) & bounds for info in page.get_image_info()]
     images = [rect for rect in images if not rect.is_empty]
@@ -45,7 +46,8 @@ def _visual_region(page, text):
     # Ignore rules and ordinary table borders. Look for vector charts,
     # curves, arrows and groups of boxes even on text-rich pages.
     boxes = []
-    drawings = page.get_drawings()
+    if drawings is None:
+        drawings = page.get_drawings()
     for path in drawings:
         rect = path["rect"]
         if text and _decorative(rect, bounds):
@@ -92,13 +94,17 @@ def _visual_region(page, text):
     return padded
 
 
-def _render(pdf):
+def _render(pdf, table_pages):
     # PyMuPDF handles are never accessed from a page worker thread.
     from .metrics import event
 
     for number, page in enumerate(pdf):
         text = page.get_text().strip()
-        clip = _visual_region(page, text)
+        drawings = page.get_drawings()
+        # The table extractor uses ruled borders only. Plain prose has no grid.
+        if text and drawings:
+            table_pages.add(number)
+        clip = _visual_region(page, text, drawings)
         png = None
         cropped = clip is not None and clip != page.rect
         if clip is not None:
@@ -115,10 +121,12 @@ def _render(pdf):
 
 def load_pdf_with_ocr(pdf_path):
     docs = []
-    with fitz.open(pdf_path) as pdf, pdfplumber.open(pdf_path) as pdf_plumber:
+    table_pages = set()
+    pdf_plumber = None
+    with fitz.open(pdf_path) as pdf, ExitStack() as stack:
         report(f"Reading {os.path.basename(pdf_path)} (1/{len(pdf)})")
         for page_num, text, images, page_text in ordered_pages(
-            _render(pdf), smart_image_to_text
+            _render(pdf, table_pages), smart_image_to_text
         ):
             # Preserve table discovery order even when later pages finish first.
             if images and text and "\ufffd" not in text and "(cid:" not in text:
@@ -126,8 +134,11 @@ def load_pdf_with_ocr(pdf_path):
                 if " ".join(text.split()) != " ".join(page_text.split()):
                     page_text = text + "\n\n" + page_text
             native_tables = 0
-            if text:
+            if page_num in table_pages:
+                plumber_page = None
                 try:
+                    if pdf_plumber is None:
+                        pdf_plumber = stack.enter_context(pdfplumber.open(pdf_path))
                     plumber_page = pdf_plumber.pages[page_num]
 
                     tables = plumber_page.find_tables(
@@ -161,6 +172,9 @@ def load_pdf_with_ocr(pdf_path):
 
                 except Exception as exc:
                     print(f"Table extraction failed on page {page_num+1}: {exc}")
+                finally:
+                    if plumber_page is not None:
+                        plumber_page.close()
             if not native_tables and images and "[VISION ANALYSIS -" in page_text:
                 visual_text = page_text.split("[VISION ANALYSIS -", 1)[1]
                 for i, grid in enumerate(visual_grids(visual_text), 1):

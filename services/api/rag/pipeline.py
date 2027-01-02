@@ -1,6 +1,7 @@
 """Per-chat search state. The process shares only model weights across loads."""
 
 import json
+import re
 from functools import partial
 from .metrics import timed
 from langchain_core.documents import Document
@@ -24,6 +25,29 @@ from .ranking import reranker
 from .intent import plan, table_answer
 from .models import llm
 from .continuations import _part
+
+
+def _requested_pages(query, chunks):
+    """Use complete pages for unambiguous, page-scoped questions in one PDF."""
+    match = re.search(
+        r"\b(?:on|from|in|summari[sz]e|explain|describe|read)\s+pages?\s+(\d{1,4})"
+        r"(?:\s*(?:[-–—]|to|through)\s*(\d{1,4}))?\s*[?.!]?\s*$",
+        query,
+        re.I,
+    )
+    if not match or re.search(r"\bpages?\s+\d", query[: match.start()], re.I):
+        return []
+    first, last = int(match[1]), int(match[2] or match[1])
+    if not 1 <= first <= last <= first + 5:
+        return []
+    sources = {doc.metadata.get("source_file", "") for doc in chunks}
+    if len(sources) != 1 or not sources.pop().lower().endswith(".pdf"):
+        return []
+    pages = set(range(first, last + 1))
+    context = [doc for doc in chunks if doc.metadata.get("start_page") in pages]
+    if {doc.metadata["start_page"] for doc in context} != pages:
+        return []
+    return context if sum(len(doc.page_content) for doc in context) <= 15000 else []
 
 
 class KnowledgeBase:
@@ -116,9 +140,11 @@ class KnowledgeBase:
             )
             for item in history[-20:]
         ]
-        if self.direct:
+        focus = [] if self.demo or self.tables else _requested_pages(query, self.chunks)
+        if focus or self.direct:
+            context = focus or self.chunks
             text, raw = answer_with_fallback(
-                generate, query, self.chunks, self.chunks, messages
+                generate, query, context, context, messages
             )
             return {"text": text, "raw": raw, "evidence": evidence}
         previous = previous_table(history, self.tables)

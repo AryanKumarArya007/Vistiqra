@@ -30,8 +30,8 @@ def pages(name: str, data: bytes) -> int:
         raise ValueError("This file is empty.")
     if ext == ".pdf":
         with fitz.open(stream=data, filetype="pdf") as doc:
-            if doc.needs_pass or not len(doc) or len(doc) > 500:
-                raise ValueError("Use an unlocked PDF of up to 500 pages.")
+            if doc.needs_pass or not len(doc) or len(doc) > 1000:
+                raise ValueError("Use an unlocked PDF of up to 1,000 pages.")
             if any(p.rect.width * p.rect.height > 4_000_000 for p in doc):
                 raise ValueError("PDF page dimensions are too large.")
             return len(doc)
