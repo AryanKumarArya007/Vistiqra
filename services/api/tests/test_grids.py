@@ -187,3 +187,39 @@ class Grids(TestCase):
         self.assertIsNone(
             exact_rows("Which sessions are approved in Berlin?", index, [])
         )
+
+    def test_slide_shared_headers_and_direction(self):
+        from pptx import Presentation
+        from pptx.util import Inches
+        from rag.quick_tables import Lookup, exact_rows
+        from rag.sections import Sections
+        from rag.catalog import catalog
+
+        deck = Presentation()
+        slide = deck.slides.add_slide(deck.slide_layouts[5])
+        slide.shapes.title.text = "Parcel Log"
+        table = slide.shapes.add_table(4, 3, 0, 0, Inches(6), Inches(3)).table
+        table.cell(0, 0).merge(table.cell(1, 0))
+        table.cell(0, 0).text = "Parcel"
+        table.cell(0, 1).merge(table.cell(0, 2))
+        table.cell(0, 1).text = "Route"
+        table.cell(1, 1).text = "From"
+        table.cell(1, 2).text = "To"
+        for r, values in enumerate(
+            [["Alpha", "York", "Dover"], ["Beta", "Dover", "Bath"]], 2
+        ):
+            for c, value in enumerate(values):
+                table.cell(r, c).text = value
+        path = self.path / "parcels.pptx"
+        deck.save(path)
+        self.office.load_pptx(str(path))
+        for i, row in enumerate(table_documents):
+            row.metadata.update(stable_id=str(i), start_page=1, end_page=1)
+        index = [Lookup(t) for t in catalog(table_documents, Sections(table_documents))]
+        answer = exact_rows("Which parcel to Dover?", index, [])
+        self.assertIn("Alpha", answer)
+        self.assertNotIn("Beta", answer)
+        self.assertIn("Beta", exact_rows("Which parcel from Dover?", index, []))
+        self.assertIn(
+            "couldn't verify", exact_rows("Which parcel from Bath?", index, [])
+        )

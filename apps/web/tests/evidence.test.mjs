@@ -80,3 +80,14 @@ test("matches only the selected attachment and page, including legacy answers", 
   assert.deepEqual(ranges(source + source, target), []);
   assert.deepEqual(ranges(source), []);
 });
+
+test("Word citations preserve the exact table and physical row", () => {
+  const file = "schedule.docx";
+  const focus = focusFor(
+    { text: "Result", evidence: [{ file, page: 1, table: 3, rows: [4, 5] }] },
+    file,
+    "Page 1",
+  );
+  assert.equal(focus.table, 3);
+  assert.deepEqual(focus.rows, [4, 5]);
+});

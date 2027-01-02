@@ -289,7 +289,10 @@ def exact_rows(query, lookups, evidence):
                     prefix = prefix[:-1]
                 for size in range(min(6, len(prefix)), 0, -1):
                     field = lookup.field(" ".join(prefix[-size:]))
-                    if field and field in lookup.values.get(required[-1], ()):
+                    if field and (
+                        field in lookup.values.get(required[-1], ())
+                        or prefix[-1] in {"from", "to"}
+                    ):
                         bindings.append((field, required[-1]))
                         break
                 i = stop
@@ -314,7 +317,7 @@ def exact_rows(query, lookups, evidence):
             continue
         if len(matches) > 50:
             continue
-        if matches or named or number:
+        if matches or named or number or bindings:
             results.append((table, matches))
     if len(results) != 1:
         return
