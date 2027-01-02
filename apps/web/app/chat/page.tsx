@@ -293,8 +293,27 @@ export default function Workspace() {
     let timer: ReturnType<typeof setTimeout>;
     async function observe() {
       try {
-        const next: Chat = await action("status", { id });
+        const next: Chat | { progress: string } = await action("status", {
+          id,
+          jobId: job,
+        });
         if (stopped) return;
+        if ("progress" in next) {
+          change((c) =>
+            c &&
+            c.id === id &&
+            c.job &&
+            c.job.id === job &&
+            c.job.progress !== next.progress
+              ? { ...c, job: { ...c.job, progress: next.progress } }
+              : c,
+          );
+          timer = setTimeout(
+            observe,
+            next.progress === "Answering" ? 650 : 1800,
+          );
+          return;
+        }
         change((c) => applyStatus(c, id!, job!, next));
         if (!next.job) return;
       } catch {
@@ -302,7 +321,7 @@ export default function Workspace() {
       }
       if (!stopped) timer = setTimeout(observe, 2000);
     }
-    timer = setTimeout(observe, 1000);
+    timer = setTimeout(observe, 750);
     return () => {
       stopped = true;
       clearTimeout(timer);

@@ -161,6 +161,14 @@ export async function POST(request: Request) {
       );
       return json({ ok: true });
     }
+    // Keep progress polls small even when a chat has a long transcript.
+    if (op === "status" && typeof jobId === "string") {
+      const pending = await collection.findOne(
+        { ...access, "job.id": jobId },
+        { projection: { "job.progress": 1 } },
+      );
+      if (pending?.job) return json({ progress: pending.job.progress });
+    }
     const chat = await collection.findOne(access);
     if (!chat) throw new Problem("Chat unavailable or expired.", 404);
     // Reading a chat or a retained attachment never depends on the cleanup worker.
@@ -181,8 +189,13 @@ export async function POST(request: Request) {
         id: randomBytes(16).toString("hex"),
         created: chat?.job?.created ?? now,
         started: !!chat?.job?.started,
-        until: new Date(+now + (text ? 0 : 2000)),
-        progress: chat?.job && text ? chat.job.progress : "Reading documents",
+        until: new Date(+now + (text ? 0 : 750)),
+        progress:
+          text && chat?.indexed && !chat.job
+            ? "Answering"
+            : chat?.job && text
+              ? chat.job.progress
+              : "Reading documents",
         ...(text ? { query: text } : {}),
       };
     }

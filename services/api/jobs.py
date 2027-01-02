@@ -34,7 +34,10 @@ async def drive_jobs(wake):
                 response.raise_for_status()
                 # New submissions wake an idle loop immediately. Periodic recovery
                 # also covers a lost notification or an expired server lease.
-                delay = 1.5 if response.json()["active"] else 120
+                state = response.json()
+                delay = 1 if state["active"] else 120
+                if state.get("immediate"):
+                    delay = 0.01
             except (httpx.HTTPError, ValueError, KeyError) as exc:
                 logger.warning(
                     "Queue callback unavailable (%s), retrying", type(exc).__name__

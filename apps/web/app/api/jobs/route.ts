@@ -56,6 +56,7 @@ export async function POST(request: Request) {
     "job.lease": lease,
   });
   const id = String(chat._id);
+  let immediate = false;
   const release = async (progress: string, indexed = chat.indexed) => {
     await collection.updateOne(guard(), {
       $set: { indexed, "job.progress": progress, "job.until": new Date() },
@@ -77,8 +78,10 @@ export async function POST(request: Request) {
       });
       if (result.pending) await release(result.progress || "Reading documents");
       else if (!result.ready) throw Error();
-      else if (job.query) await release("Answering", true);
-      else
+      else if (job.query) {
+        await release("Answering", true);
+        immediate = true;
+      } else
         await collection.updateOne(guard(), {
           $set: { indexed: true },
           $unset: { job: 1 },
@@ -134,5 +137,5 @@ export async function POST(request: Request) {
   } finally {
     await Promise.allSettled(refunds.map((refund) => refund()));
   }
-  return Response.json({ active: true });
+  return Response.json({ active: true, immediate });
 }
