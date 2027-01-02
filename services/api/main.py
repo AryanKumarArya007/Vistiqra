@@ -221,7 +221,7 @@ def demo_question(body):
 
 def process_question(body, chat):
     if not (os.getenv("AI_API_KEY") or os.getenv("GROQ_API_KEY")):
-        raise HTTPException(503, "Configure the AI key on the Python service.")
+        raise HTTPException(503, "The AI service is unavailable. Please try again later.")
     if not lock.acquire(timeout=4):
         raise HTTPException(429, "The document worker is busy. Try again shortly.")
     try:
@@ -288,7 +288,7 @@ def process_question(body, chat):
                 503, f"The AI provider returned HTTP {exc.status}. Retry in a moment."
             )
         messages = {
-            "AuthenticationError": "The AI provider rejected the API key. Check AI_API_KEY and restart the backend.",
+            "AuthenticationError": "The AI service is unavailable. Please try again later.",
             "RateLimitError": "AI request limit reached. Wait a minute or try a smaller document.",
             "RequestEntityTooLargeError": "The retrieved context exceeds the AI provider's request size limit.",
             "APIConnectionError": "Cannot connect to the AI provider. Check the backend internet connection.",

@@ -15,7 +15,7 @@ text_model = os.getenv("AI_TEXT_MODEL", "llama-3.3-70b-versatile")
 keys = list(
     dict.fromkeys(
         value.strip()
-        for value in [key, *(os.getenv(f"AI_API_KEY_{i}", "") for i in range(2, 6))]
+        for value in [key, *(os.getenv(f"AI_API_KEY_{i}", "") for i in range(2, 7))]
         if value.strip()
     )
 )
