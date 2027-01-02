@@ -10,6 +10,7 @@ node_modules/
 .next/
 cache/
 chroma_db_multi_docs/
+chroma_db_minilm_l12_v2/
 mydir/
 *.log
 .vercel/

@@ -6,7 +6,7 @@ Open `/demo` or choose **Explore demo** on the landing page. There is no shared 
 
 - The five originals under `apps/web/public/demo` are public. Use only material suitable for anyone to download.
 - The ten suggested questions in `apps/web/app/demo/examples.ts` have reviewed answers. They work without the Python service. They do not consume inference quota.
-- `services/api/demo.zip` contains JSON passages and a NumPy matrix of normalized BGE vectors. The Python service reads it directly. The web client does not download the embeddings. Only new search queries need embedding.
+- `services/api/demo.zip` contains JSON passages and a NumPy matrix of normalized all-MiniLM-L12-v2 vectors and the encoder name. The Python service reads it directly. The web client does not download the embeddings. Only new search queries need embedding.
 - A cold service may still need to load model weights. Opening the page requests a warm-up without replacing a different active chat. A custom question uses the regular hybrid retrieval, reranking and generation pipeline with the read-only vector index. The provider receives relevant passages, the question and recent conversation context. Provider retention policies still apply.
 
 ## Run and deploy

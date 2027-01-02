@@ -99,11 +99,14 @@ class Demo(unittest.TestCase):
             for f in files.iterdir()
         }
         self.assertEqual(len(expected), 5)
+        from rag.vectors import DIMENSIONS, MODEL_NAME
+
         with ZipFile(api / "demo.zip") as bundle:
+            self.assertEqual(bundle.read("model.txt").decode(), MODEL_NAME)
             data = json.loads(bundle.read("chunks.json"))
             with bundle.open("vectors.npy") as f:
                 vectors = np.load(f, allow_pickle=False)
-        self.assertEqual(vectors.shape, (len(data), 1024))
+        self.assertEqual(vectors.shape, (len(data), DIMENSIONS))
         np.testing.assert_allclose(np.linalg.norm(vectors, axis=1), 1, atol=0.001)
         self.assertEqual(
             {item["metadata"]["source_file"] for item in data}, set(expected)

@@ -25,7 +25,7 @@ def build(snapshots):
     from langchain_core.documents import Document
     import fitz
     from rag.chunks import prepare
-    from rag.vectors import CachedEmbeddings, embedding_model
+    from rag.vectors import MODEL_NAME, CachedEmbeddings, embedding_model
     import numpy as np
 
     known = {}
@@ -98,6 +98,7 @@ def build(snapshots):
         vectors.extend(embeddings.embed_documents(batch))
         print("Embedded", len(vectors), "of", len(chunks), flush=True)
     with ZipFile(OUTPUT.with_suffix(".tmp"), "w", ZIP_DEFLATED) as archive:
+        archive.writestr("model.txt", MODEL_NAME)
         archive.writestr("chunks.json", json.dumps(chunks))
         with archive.open("vectors.npy", "w") as out:
             np.save(out, np.asarray(vectors, dtype="float32"), allow_pickle=False)

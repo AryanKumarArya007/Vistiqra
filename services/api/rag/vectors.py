@@ -12,7 +12,10 @@ import os
 import shutil
 import time
 
-CHROMA_DB_DIR = "./chroma_db_multi_docs"
+# Existing BGE indexes stay isolated. Rebuild from saved passages, never from pixels.
+MODEL_NAME = "sentence-transformers/all-MiniLM-L12-v2"
+DIMENSIONS = 384
+CHROMA_DB_DIR = "./chroma_db_minilm_l12_v2"
 EMBEDDED_FILES_MANIFEST = os.path.join(CHROMA_DB_DIR, "embedded_files.json")
 
 
@@ -35,15 +38,18 @@ def save_embedded_files_manifest(file_hashes):
 @lru_cache(maxsize=1)
 def embedding_model():
     options = dict(
-        model_name="BAAI/bge-large-en-v1.5",
-        encode_kwargs={"normalize_embeddings": True},
+        model_name=MODEL_NAME,
+        encode_kwargs={"normalize_embeddings": True, "batch_size": 8},
     )
     try:
-        return HuggingFaceEmbeddings(
+        model = HuggingFaceEmbeddings(
             **options, model_kwargs={"device": "cpu", "local_files_only": True}
         )
     except OSError:
-        return HuggingFaceEmbeddings(**options, model_kwargs={"device": "cpu"})
+        model = HuggingFaceEmbeddings(**options, model_kwargs={"device": "cpu"})
+    # Use the full position window to retain the previous encoder's input coverage.
+    model._client.max_seq_length = 512
+    return model
 
 
 class CachedEmbeddings(Embeddings):
@@ -56,25 +62,26 @@ class CachedEmbeddings(Embeddings):
         return self.model.embed_query(text)
 
     def embed_documents(self, texts):
-        paths = [
-            os.path.join(VECTOR_DIR, hashlib.sha256(t.encode()).hexdigest() + ".json")
-            for t in texts
-        ]
-        vectors = [load_json_cache(p) for p in paths]
-        missing = [
-            i
-            for i, v in enumerate(vectors)
-            if not isinstance(v, list) or len(v) != 1024
-        ]
+        vectors = {}
+        missing = {}
+        for text in dict.fromkeys(texts):
+            path = os.path.join(
+                VECTOR_DIR, hashlib.sha256(text.encode()).hexdigest() + ".json"
+            )
+            cached = load_json_cache(path)
+            if isinstance(cached, list) and len(cached) == DIMENSIONS:
+                vectors[text] = cached
+            else:
+                missing[text] = path
         event("passages", reused=len(texts) - len(missing), fresh=len(missing))
         if missing:
             report("Embedding")
-            fresh = self.model.embed_documents([texts[i] for i in missing])
-            for i, vector in zip(missing, fresh, strict=True):
-                vectors[i] = vector
-                save_json_cache(paths[i], vector)
+            fresh = self.model.embed_documents(list(missing))
+            for text, vector in zip(missing, fresh, strict=True):
+                vectors[text] = vector
+                save_json_cache(missing[text], vector)
             report("Building search index")
-        return vectors
+        return [vectors[text] for text in texts]
 
 
 @timed("embedding_index")

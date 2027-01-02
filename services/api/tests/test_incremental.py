@@ -5,17 +5,17 @@ from unittest import TestCase
 from unittest.mock import patch, Mock
 
 from rag.cache import cache_directory, file_key
-from rag.vectors import CachedEmbeddings
+from rag.vectors import CachedEmbeddings, DIMENSIONS
 
 
 class Incremental(TestCase):
     def test_embedding_status_only_for_uncached_passages(self):
         model = Mock()
-        model.embed_documents.return_value = [[0.0] * 1024]
+        model.embed_documents.return_value = [[0.0] * DIMENSIONS]
         vectors = CachedEmbeddings(model)
-        with TemporaryDirectory() as tmp, patch(
-            "rag.vectors.VECTOR_DIR", tmp
-        ), patch("rag.vectors.report") as report:
+        with TemporaryDirectory() as tmp, patch("rag.vectors.VECTOR_DIR", tmp), patch(
+            "rag.vectors.report"
+        ) as report:
             vectors.embed_documents(["passage"])
             self.assertEqual(
                 [call.args[0] for call in report.call_args_list],
@@ -36,7 +36,7 @@ class Incremental(TestCase):
         model = Mock()
         vectors = CachedEmbeddings(model)
         model.embed_documents.side_effect = lambda texts: [
-            [float(len(t))] * 1024 for t in texts
+            [float(len(t))] * DIMENSIONS for t in texts
         ]
         with TemporaryDirectory() as tmp, patch("rag.vectors.event"):
             one, two = Path(tmp) / "one", Path(tmp) / "two"
@@ -51,3 +51,14 @@ class Incremental(TestCase):
                 vectors.embed_documents(["original"])
                 model.embed_documents.assert_called_with(["original"])
                 self.assertEqual(model.embed_documents.call_count, 3)
+
+    def test_discard_legacy_vectors_and_encode_duplicate_text_only_once(self):
+        model = Mock()
+        cache = CachedEmbeddings(model)
+        with TemporaryDirectory() as tmp, patch("rag.vectors.VECTOR_DIR", tmp):
+            model.embed_documents.return_value = [[0.0] * 1024]
+            cache.embed_documents(["same"])
+            model.embed_documents.return_value = [[1.0] * DIMENSIONS]
+            result = cache.embed_documents(["same", "same"])
+            model.embed_documents.assert_called_with(["same"])
+            self.assertEqual(result, [[1.0] * DIMENSIONS] * 2)

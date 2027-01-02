@@ -35,6 +35,10 @@ def run(folder, pipe):
             from rag.metrics import timer
 
             with timer("model_imports"):
+                import torch
+
+                # Avoid oversubscribing laptop CPUs. Respect smaller host limits.
+                torch.set_num_threads(min(4, torch.get_num_threads()))
                 from rag.pipeline import KnowledgeBase
             from rag import progress
 
