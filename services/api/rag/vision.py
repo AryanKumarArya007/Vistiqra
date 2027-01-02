@@ -2,7 +2,7 @@ from .cache import PAGE_CACHE_DIR
 from .cache import hash_bytes
 from .cache import load_json_cache
 from .cache import save_json_cache
-from .models import groq_vision_client
+from .models import vision_request
 from .models import vision_model
 from .progress import report
 from .metrics import event
@@ -52,7 +52,7 @@ def analyze_image_with_vision_llm(image_path):
         image_data = base64.b64encode(data).decode("ascii")
 
         description = describe(
-            groq_vision_client,
+            vision_request,
             model=vision_model,
             messages=[
                 {

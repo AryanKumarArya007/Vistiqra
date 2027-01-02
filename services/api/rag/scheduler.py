@@ -118,7 +118,12 @@ class Scheduler:
             self.reserve(stage)
             try:
                 with timer(stage):
-                    raw = client.chat.completions.with_raw_response.create(**kwargs)
+                    create = (
+                        client
+                        if callable(client) and not hasattr(client, "chat")
+                        else client.chat.completions.with_raw_response.create
+                    )
+                    raw = create(**kwargs)
                     result = raw.parse()
                 used = getattr(result.usage, "total_tokens", 0) or 0
                 self.observe(stage, raw.headers, used)
