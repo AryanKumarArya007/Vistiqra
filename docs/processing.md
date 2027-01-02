@@ -1,14 +1,21 @@
 # Document processing
 
-The chat starts preparation after an upload batch finishes. Typing remains available. An early question waits on the current preparation job. Leaving the chat stops its browser polling. The backend can finish work already underway. A ready index is still required for every answer.
+The chat starts preparation after an upload batch finishes. Typing remains available. An early question waits on the current preparation job. Leaving the chat stops its browser polling. The backend can finish work already underway. Once extraction completes, small chats with no detected tables can send all passages directly to the answer model. Larger chats use MiniLM-L12, keyword search and reranking.
 
-Two page workers can overlap requests. Rendering, table extraction and final assembly retain page order. Both workers share one request budget. Set `VISION_RPM` in the backend environment to override the default of 10. Provider limits may still apply. The pipeline retains the original page selection, 3× rendering, classification, OCR routing, vision prompts, embedding model and ranking.
+Two page workers can overlap requests. Rendering, table extraction and final assembly retain page order. Both workers share one request budget. Set `VISION_RPM` in the backend environment to override the default of 10. Provider limits may still apply. The router selects a path for each page or embedded image.
+
+- PDFs keep selectable text and table extraction, including on short pages. Small margin graphics beside native text are treated as decoration. Larger images, suspicious text encodings and vector diagrams trigger a 3× page render. Native text stays available alongside visual results.
+- Word and PowerPoint use native paragraphs, cells and slide content. Embedded pictures share the image path. Small margin pictures can be skipped when other text exists. Spreadsheets read cells and embedded pictures separately.
+- Likely scans use English PaddleOCR locally. Confidence, line layout and remaining marks outside the detected text determine whether the transcript is sufficient. The first use may download OCR weights.
+- Remaining images use a single combined classification and extraction request. Photo, chart, diagram and table instructions share the same prompt. A request can still require retries or continuations.
+
+These decisions are heuristic. A meaningful small logo, stamp or symbol in a header may be skipped. Upload a crop separately when the graphic itself is the subject of the question. Existing chat snapshots retain their original extraction.
 
 Vision analysis starts with 2,048 output tokens. Only an explicit output limit of 1,000 rejecting 2,048 triggers the smaller request. A length cutoff requests a continuation with the original image and prior response. At most four response parts are accepted. An empty response, repeated part, filter event or unfinished last part stops indexing. A normal stop checks response completion, but cannot certify that the model read every detail correctly.
 
 The model worker keeps weights in memory and opens one chat index at a time. Each local chat has private reusable page outputs, file extractions, chunks and vectors. Adding a file builds a separate index for the new file set. Cache entries are scoped to the configuration and code signature. Changing either can require reprocessing. Existing snapshots remain readable. The local cache disappears when its chat directory is erased or an ephemeral host resets. Only the original uploads and JSON snapshots use the optional remote storage.
 
-## Three-document regression check
+## Historical three-document regression check before selective vision
 
 The Windows test used two PDFs and one DOCX from the same saved chat. The PDFs had 20 pages in total. All 11 images routed through the original vision path matched by hash. The other pages retained the existing text path.
 

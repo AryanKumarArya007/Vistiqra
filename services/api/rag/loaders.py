@@ -24,16 +24,24 @@ import os
 
 def load_image(image_path):
 
-    print(f"  [load_image] Running smart_image_to_text on {image_path}")
+    from PIL import Image, ImageSequence
+    from tempfile import TemporaryDirectory
+    from pathlib import Path
 
-    text = smart_image_to_text(image_path)
-
-    return [
-        Document(
-            page_content=text,
-            metadata={"source": image_path, "page": 0, "vision_processed": True},
-        )
-    ]
+    docs = []
+    with Image.open(image_path) as image, TemporaryDirectory() as tmp:
+        for number, frame in enumerate(ImageSequence.Iterator(image)):
+            path = Path(tmp) / f"page-{number}.png"
+            if frame.mode in {"CMYK", "F", "I"}:
+                frame = frame.convert("RGB")
+            frame.save(path, format="PNG")
+            docs.append(
+                Document(
+                    page_content=smart_image_to_text(str(path)),
+                    metadata={"source": image_path, "page": number},
+                )
+            )
+    return docs
 
 
 def _load_file_uncached(file_path):
@@ -182,11 +190,12 @@ def load_folder(folder_path, strict=False):
 
                 print(f"\nLoading {file}")
 
+                before = len(table_documents)
                 docs = load_file(file_path)
                 if (
                     strict
                     and not any(d.page_content.strip() for d in docs)
-                    and not table_documents
+                    and len(table_documents) == before
                 ):
                     raise ValueError("No readable content")
 

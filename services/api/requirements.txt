@@ -20,7 +20,6 @@ pdfplumber
 Pillow
 pandas
 openpyxl
-openpyxl-image-loader
 xlrd>=2
 python-docx
 python-pptx

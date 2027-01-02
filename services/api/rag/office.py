@@ -1,10 +1,16 @@
-from .scheduler import transient
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from PIL import Image, UnidentifiedImageError
+from docx.oxml.ns import qn
+from docx.text.paragraph import Paragraph
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 from .tables import table_documents
 from .vision import smart_image_to_text
 from docx import Document as DocxDocument
 from langchain_core.documents import Document
 from openpyxl import load_workbook
-from openpyxl_image_loader import SheetImageLoader
+
 from pptx import Presentation
 import os
 import pandas as pd
@@ -12,59 +18,74 @@ import re
 import textract
 
 
-def load_docx(docx_path):
+def _picture(data):
+    try:
+        image = Image.open(BytesIO(data))
+    except UnidentifiedImageError:
+        # Some Office files embed vector art with no raster fallback.
+        print("Unsupported embedded picture format")
+        return ""
+    with TemporaryDirectory() as tmp, image:
+        path = Path(tmp) / "picture.png"
+        if image.mode in {"CMYK", "F", "I"}:
+            image = image.convert("RGB")
+        image.save(path, format="PNG")
+        return smart_image_to_text(str(path))
 
-    doc = DocxDocument(docx_path)
 
-    text = []
-
-    # paragraphs
-    for para in doc.paragraphs:
-        if para.text.strip():
-            text.append(para.text)
-
-    # tables
-    for table in doc.tables:
-        for row in table.rows:
-            row_text = []
-
-            for cell in row.cells:
-                if cell.text.strip():
-                    row_text.append(cell.text.strip())
-
-            if row_text:
-                text.append(" | ".join(row_text))
-
-    # IMAGE OCR
-
+def _word_parts(doc):
+    yield doc._element.body, doc.part, False
     for rel in doc.part.rels.values():
-        try:
+        if not rel.is_external and rel.reltype.endswith(("/header", "/footer")):
+            yield rel.target_part.element, rel.target_part, True
 
-            if "image" not in rel.target_ref:
-                continue
 
-            image_bytes = rel.target_part.blob
-
-            image_path = f"temp_docx_img_" f"{hash(rel.target_ref)}.png"
-
-            with open(image_path, "wb") as f:
-                f.write(image_bytes)
-
-            smart_text = smart_image_to_text(image_path)
-
-            if smart_text.strip():
-                text.append("\n[DOCX IMAGE CONTENT]\n" + smart_text)
-
-            os.remove(image_path)
-
-        except Exception as e:
-            if transient(e):
-                raise
-            print(f"DOCX image OCR failed: {e}")
-
-    full_text = "\n".join(text)
-
-    return [Document(page_content=full_text, metadata={"source": docx_path, "page": 0})]
+def load_docx(docx_path):
+    doc = DocxDocument(docx_path)
+    text = []
+    for root, part, margin in _word_parts(doc):
+        for node in root:
+            if node.tag == qn("w:p"):
+                line = Paragraph(node, doc).text.strip()
+                if line:
+                    text.append(line)
+                for link in node.iter(qn("w:hyperlink")):
+                    rid = link.get(qn("r:id"))
+                    if rid in part.rels:
+                        target = part.rels[rid].target_ref
+                        if (
+                            target.startswith(("https://", "http://"))
+                            and target not in line
+                        ):
+                            text.append(target)
+            elif node.tag == qn("w:tbl"):
+                for row in node.findall(qn("w:tr")):
+                    cells = [
+                        " ".join(t.text or "" for t in cell.iter(qn("w:t")))
+                        for cell in row.findall(qn("w:tc"))
+                    ]
+                    if any(cells):
+                        text.append(" | ".join(cells))
+            for drawing in node.iter(qn("w:drawing")):
+                extent = drawing.find(".//" + qn("wp:extent"))
+                # Word stores displayed size in English Metric Units.
+                if (
+                    margin
+                    and text
+                    and extent is not None
+                    and int(extent.get("cx", "0")) <= 1828800
+                    and int(extent.get("cy", "0")) <= 731520
+                ):
+                    continue
+                for image in drawing.iter(qn("a:blip")):
+                    rid = image.get(qn("r:embed"))
+                    if rid and rid in part.related_parts:
+                        text.append(_picture(part.related_parts[rid].blob))
+    return [
+        Document(
+            page_content="\n".join(text), metadata={"source": docx_path, "page": 0}
+        )
+    ]
 
 
 def load_xlsx(xlsx_path):
@@ -155,32 +176,9 @@ def load_xlsx(xlsx_path):
                 table_documents.append(
                     Document(page_content="\n".join(row_text_parts), metadata=row_meta)
                 )
-        # IMAGE OCR
-
-        try:
-
-            image_loader = SheetImageLoader(sheet)
-
-            for row in range(1, sheet.max_row + 1):
-                for col in range(1, sheet.max_column + 1):
-                    cell_ref = sheet.cell(row=row, column=col).coordinate
-
-                    if image_loader.image_in(cell_ref):
-                        image = image_loader.get(cell_ref)
-
-                        image_path = f"xlsx_" f"{sheet.title}_" f"{cell_ref}.png"
-
-                        image.save(image_path)
-
-                        smart_text = smart_image_to_text(image_path)
-
-                        if smart_text.strip():
-                            rows_text.append("\n[XLSX IMAGE CONTENT]\n" + smart_text)
-
-                        os.remove(image_path)
-
-        except Exception as e:
-            print(f"XLSX image OCR error: {e}")
+        # Include drawings anchored beyond the populated cells.
+        for image in sheet._images:
+            rows_text.append(_picture(image._data()))
 
         sheet_text = "\n".join(rows_text)
 
@@ -300,48 +298,63 @@ def load_doc(doc_path):
     return [Document(page_content=text, metadata={"source": doc_path, "page": 0})]
 
 
+def _shapes(container):
+    for shape in container.shapes:
+        if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+            yield from _shapes(shape)
+        else:
+            yield shape
+
+
+def _chart(chart):
+    if chart.has_title:
+        yield chart.chart_title.text_frame.text
+    for plot in chart.plots:
+        labels = [c.label for c in plot.categories]
+        for series in plot.series:
+            yield str(series.name or "")
+            for i, value in enumerate(series.values):
+                label = labels[i] if i < len(labels) else i + 1
+                yield f"{label}: {value}"
+
+
 def load_pptx(pptx_path):
-
     prs = Presentation(pptx_path)
-
     docs = []
-
     for slide_num, slide in enumerate(prs.slides):
-        slide_text = []
-
-        for shape in slide.shapes:
-            # NORMAL TEXT
-
-            if hasattr(shape, "text"):
-                if shape.text.strip():
-                    slide_text.append(shape.text)
-
-            # IMAGE OCR
-
-            try:
-
-                if shape.shape_type == 13:
-                    image = shape.image
-
-                    image_path = f"ppt_slide_" f"{slide_num}_" f"{id(shape)}.png"
-
-                    with open(image_path, "wb") as f:
-                        f.write(image.blob)
-
-                    smart_text = smart_image_to_text(image_path)
-
-                    if smart_text.strip():
-                        slide_text.append("\n[PPT IMAGE CONTENT]\n" + smart_text)
-
-                    os.remove(image_path)
-
-            except Exception as e:
-                if transient(e):
-                    raise
-                print(f"PPT OCR failed " f"on slide " f"{slide_num+1}: {e}")
-
+        text, pictures = [], []
+        for shape in _shapes(slide):
+            if shape.has_text_frame and shape.text.strip():
+                text.append(shape.text)
+            if shape.has_table:
+                for row in shape.table.rows:
+                    text.append(" | ".join(cell.text for cell in row.cells))
+            if shape.has_chart:
+                try:
+                    text.extend(_chart(shape.chart))
+                except (ValueError, AttributeError, NotImplementedError, TypeError):
+                    # Preserve cached chart labels and values for uncommon chart types.
+                    for item in shape.chart._chartSpace.xpath(".//c:v"):
+                        if item.text:
+                            text.append(item.text)
+            if shape.shape_type == MSO_SHAPE_TYPE.PICTURE or (
+                shape.is_placeholder and hasattr(shape, "image")
+            ):
+                pictures.append(shape)
+        for shape in pictures:
+            margin = (
+                shape.top + shape.height <= prs.slide_height * 0.15
+                or shape.top >= prs.slide_height * 0.85
+            )
+            if (
+                text
+                and margin
+                and shape.width <= prs.slide_width * 0.25
+                and shape.height <= prs.slide_height * 0.10
+            ):
+                continue
+            text.append(_picture(shape.image.blob))
         docs.append(
-            Document(page_content="\n".join(slide_text), metadata={"page": slide_num})
+            Document(page_content="\n".join(text), metadata={"page": slide_num})
         )
-
     return docs
