@@ -12,11 +12,21 @@ from .cache import save_json_cache
 _lock = Lock()
 
 # Paddle 3.3's oneDNN executor can reject the text detector's PIR attributes.
-engine = PaddleOCR(use_angle_cls=True, lang="en", enable_mkldnn=False)
+engine = PaddleOCR(
+    use_textline_orientation=True,
+    use_doc_unwarping=False,
+    use_doc_orientation_classify=False,
+    # Bound detection cost on 3x PDF renders. Recognition uses the original crops.
+    text_det_limit_type="max",
+    text_det_limit_side_len=1280,
+    cpu_threads=4,
+    lang="en",
+    enable_mkldnn=False,
+)
 
 
 @timed("ocr")
-def lines(path, directory=None):
+def recognize(path, directory=None):
     with _lock:
         pages = list(engine.predict(path))
         result = [line for page in pages for line in page["rec_texts"]]
@@ -27,7 +37,11 @@ def lines(path, directory=None):
             except (AttributeError, TypeError, ValueError, OSError):
                 # Position data is optional for older OCR engines.
                 pass
-        return result
+        return result, pages[0] if len(pages) == 1 else {}
+
+
+def lines(path, directory=None):
+    return recognize(path, directory)[0]
 
 
 def _save_layout(page, path, directory):

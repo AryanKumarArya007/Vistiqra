@@ -155,7 +155,7 @@ class Worker:
             and time.monotonic() - self.last_requested > 25
             and self.status in {
                 "Waiting for vision capacity",
-                "Classifying visual content",
+                "Reading scanned text",
                 "Analyzing visual details",
             }
         ):
