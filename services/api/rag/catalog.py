@@ -50,7 +50,7 @@ def catalog(chunks, sections):
             first.metadata.get("table_title") or first.metadata.get("sheet_name") or ""
         )
         lines = sections.by_page[file, number]
-        for line, section in lines:
+        for line, section in lines if not title or title.startswith("Table ") else []:
             if line.strip(" |").casefold() == headers[0].casefold():
                 title = sections.titles[section]
                 break

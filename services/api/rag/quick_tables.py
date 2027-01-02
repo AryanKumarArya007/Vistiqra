@@ -6,7 +6,8 @@ from functools import cached_property
 
 from .csv_analysis import calculate
 from .csv_lookup import _normal
-from .listed_table import _cells
+from .listed_table import _cells, verified_table
+from .neighbors import get_dedup_key
 
 
 def _key(s):
@@ -38,6 +39,18 @@ class Lookup:
                     if value and len(str(value)) <= 256:
                         values[_normal(value)].add(field)
         return values
+
+    @cached_property
+    def value_keys(self):
+        keys = defaultdict(set)
+        for group in self.table.groups:
+            for row in group:
+                for _, _, value in _cells(row):
+                    if value and len(str(value)) <= 150:
+                        key = _key(value)
+                        if key:
+                            keys[key].add(get_dedup_key(row))
+        return keys
 
     def field(self, label):
         matches = self.fields.get(_key(label), set())
@@ -202,3 +215,117 @@ def quick_answer(query, lookups, evidence):
             matches.append((lookup.table, spec))
     if len(matches) == 1:
         return calculate(*matches[0], evidence=evidence)
+
+
+_FILLER = set(
+    """
+a an the this these those all tell show give me please can could you would do
+what which who where when is was were are has have had of about on at with
+for in from to by whose that and list find display get provide details detail
+information info record records row rows entry entries status two three both
+""".split()
+)
+
+
+def _mentions(text, value):
+    return bool(value and f" {value} " in f" {text} ")
+
+
+def exact_rows(query, lookups, evidence):
+    """Select only complete rows. Leave aggregates and unresolved conditions to the planner."""
+    q = _key(query)
+    if re.search(
+        r"\b(not|except|excluding|without|or|count|sum|total|average|mean|more|less|above|below|highest|lowest|rank|compare|many|why|before|after|top|bottom)\b",
+        q,
+    ) or any(c in query for c in "<>!="):
+        return
+    number = re.search(r"\b(?:table|tabl|tablr)\s+(\d+)\b", q)
+    if number:
+        q = q[: number.start()] + q[number.end() :]
+    candidates = []
+    for lookup in lookups:
+        t = lookup.table
+        if number and str(t.first.metadata.get("table_id")) != number[1]:
+            continue
+        title = re.sub(r"^\d+\s+", "", _key(t.title or ""))
+        named = len(title.split()) >= 2 and _mentions(q, title)
+        candidates.append((lookup, title, named))
+    if any(named for _, _, named in candidates):
+        candidates = [c for c in candidates if c[2]]
+    results = []
+    for lookup, title, named in candidates:
+        table = lookup.table
+        subject = _key((" " + q + " ").replace(" " + title + " ", " ") if named else q)
+        if not subject:
+            continue
+        # Match whole cell values, longest first. Keep qualifiers like a second
+        # city or product mandatory instead of quietly answering a simpler query.
+        words = subject.split()
+        allowed = set(_FILLER)
+        for h in table.headers:
+            for token in _key(h).split():
+                allowed.update([token, token + "s"])
+        if not (set(words) - allowed):
+            continue
+        values = lookup.value_keys
+        required = []
+        bindings = []
+        i = 0
+        while i < len(words):
+            stop = next(
+                (
+                    j
+                    for j in range(min(len(words), i + 12), i, -1)
+                    if " ".join(words[i:j]) in values
+                    and (j > i + 1 or words[i] not in allowed)
+                ),
+                None,
+            )
+            if stop:
+                required.append(" ".join(words[i:stop]))
+                # Resolve explicit column constraints even if two columns share a value.
+                prefix = words[:i]
+                if prefix and prefix[-1] in {"is", "are", "was", "were"}:
+                    prefix = prefix[:-1]
+                for size in range(min(6, len(prefix)), 0, -1):
+                    field = lookup.field(" ".join(prefix[-size:]))
+                    if field and field in lookup.values.get(required[-1], ()):
+                        bindings.append((field, required[-1]))
+                        break
+                i = stop
+            elif words[i] in allowed:
+                i += 1
+            else:
+                break
+        if i != len(words) or not required:
+            continue
+        if len(required) == 1 and required[0].isdigit() and not (number or named):
+            continue
+        matches = set.intersection(*(values[v] for v in required))
+        if bindings:
+            matches = {
+                get_dedup_key(row)
+                for group in table.groups
+                for row in group
+                if get_dedup_key(row) in matches
+                and set(bindings).issubset({(h, _key(v)) for _, h, v in _cells(row)})
+            }
+        if not matches and len(required) > 1 and "and" in words:
+            continue
+        if len(matches) > 50:
+            continue
+        if matches or named or number:
+            results.append((table, matches))
+    if len(results) != 1:
+        return
+    table, matches = results[0]
+    if not matches:
+        return "I couldn't verify a single row matching all of those details."
+    decisions = {
+        get_dedup_key(row): get_dedup_key(row) in matches
+        for group in table.groups
+        for row in group
+    }
+    return verified_table(
+        table.groups, table.headers, table.title or "Matching rows", decisions, evidence
+    )

@@ -1,7 +1,7 @@
 """Normalize explicit cell spans without guessing missing values from nearby cells."""
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -10,6 +10,7 @@ class Grid:
     rows: list
     positions: list
     origins: list
+    column_spans: dict = field(default_factory=dict)
 
 
 def normalize(rows, spans=(), title="", offset=0, header_rows=0):
@@ -25,10 +26,13 @@ def normalize(rows, spans=(), title="", offset=0, header_rows=0):
     if len(data) == 1:
         return Grid(title, data, [], [])
     origins = defaultdict(dict)
+    column_spans = defaultdict(dict)
     for r, c, h, w in spans:
         if r < 0 or c < 0 or r + h > len(rows) or c + w > width:
             continue
         for i in range(r, r + h):
+            if w > 1:
+                column_spans[offset + i][c] = w
             for j in range(c, c + w):
                 if not data[i][j] or data[i][j] == data[r][c]:
                     data[i][j] = data[r][c]
@@ -65,6 +69,7 @@ def normalize(rows, spans=(), title="", offset=0, header_rows=0):
         [header] + [data[i] for i in ids],
         [offset + i for i in ids],
         [origins[i] for i in ids],
+        dict(column_spans),
     )
 
 
@@ -182,7 +187,12 @@ def word_grid(table, title):
     headers = 0
     for i, row in enumerate(table.rows):
         cells = [""] * getattr(row, "grid_cols_before", 0)
-        if row._tr.xpath("./w:trPr/w:tblHeader") and headers == i:
+        if (
+            row._tr.xpath(
+                "./w:trPr/w:tblHeader[not(@w:val) or @w:val='true' or @w:val='1' or @w:val='on']"
+            )
+            and headers == i
+        ):
             headers += 1
         for cell in row.cells:
             j = len(cells)
@@ -234,3 +244,16 @@ def visual_grids(text):
         ):
             yield normalize([block[0], *block[2:]], title="Scanned table")
         block = []
+
+
+def slide_grid(table, title):
+    rows = []
+    spans = []
+    for i, row in enumerate(table.rows):
+        values = []
+        for j, cell in enumerate(row.cells):
+            if cell.is_merge_origin:
+                spans.append((i, j, cell.span_height, cell.span_width))
+            values.append("" if cell.is_spanned else cell.text)
+        rows.append(values)
+    return normalize(rows, spans, title)

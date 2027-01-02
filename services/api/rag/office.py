@@ -6,7 +6,7 @@ from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from .tables import table_documents, index_grid
-from .grid import sheet_grids, word_grid, visual_grids
+from .grid import sheet_grids, word_grid, visual_grids, slide_grid
 from docx.table import Table as WordTable
 from .vision import smart_image_to_text
 from docx import Document as DocxDocument
@@ -42,14 +42,22 @@ def _word_parts(doc):
             yield rel.target_part.element, rel.target_part, True
 
 
-def load_docx(docx_path):
+def load_docx(docx_path, *, native_only=False):
     doc = DocxDocument(docx_path)
     text = []
     table_id = 0
     for root, part, margin in _word_parts(doc):
+        heading = ""
         for node in root:
             if node.tag == qn("w:p"):
-                line = Paragraph(node, doc).text.strip()
+                paragraph = Paragraph(node, doc)
+                line = paragraph.text.strip()
+                if line and (
+                    paragraph.style
+                    and paragraph.style.name.lower().startswith(("heading", "caption"))
+                    or re.match(r"^\d+[.)]\s+", line)
+                ):
+                    heading = line
                 if line:
                     text.append(line)
                 for link in node.iter(qn("w:hyperlink")):
@@ -63,16 +71,19 @@ def load_docx(docx_path):
                             text.append(target)
             elif node.tag == qn("w:tbl"):
                 table_id += 1
-                title = (
+                title = heading or (
                     text[-1]
                     if text and len(text[-1]) < 100 and "|" not in text[-1]
                     else f"Table {table_id}"
                 )
+                heading = ""
                 grid = word_grid(WordTable(node, doc), title)
                 index_grid(grid, 1, table_id, os.path.basename(docx_path))
                 if grid.title != title:
                     text.append(grid.title)
                 text.extend(" | ".join(row) for row in grid.rows)
+            if native_only:
+                continue
             for drawing in node.iter(qn("w:drawing")):
                 extent = drawing.find(".//" + qn("wp:extent"))
                 # Word stores displayed size in English Metric Units.
@@ -94,7 +105,8 @@ def load_docx(docx_path):
                             index_grid(grid, 1, table_id, os.path.basename(docx_path))
     return [
         Document(
-            page_content="\n".join(text), metadata={"source": docx_path, "page": 0}
+            page_content="\n".join(text),
+            metadata={"source": docx_path, "page": 0, "native_grid_version": 2},
         )
     ]
 
@@ -255,17 +267,24 @@ def _chart(chart):
                 yield f"{label}: {value}"
 
 
-def load_pptx(pptx_path):
+def load_pptx(pptx_path, *, native_only=False):
     prs = Presentation(pptx_path)
     docs = []
     for slide_num, slide in enumerate(prs.slides):
         text, pictures = [], []
+        table_id = 0
         for shape in _shapes(slide):
             if shape.has_text_frame and shape.text.strip():
                 text.append(shape.text)
             if shape.has_table:
-                for row in shape.table.rows:
-                    text.append(" | ".join(cell.text for cell in row.cells))
+                table_id += 1
+                title = slide.shapes.title
+                grid = slide_grid(
+                    shape.table,
+                    title.text if title is not None else f"Table {table_id}",
+                )
+                index_grid(grid, slide_num + 1, table_id, os.path.basename(pptx_path))
+                text.extend(" | ".join(row) for row in grid.rows)
             if shape.has_chart:
                 try:
                     text.extend(_chart(shape.chart))
@@ -278,7 +297,7 @@ def load_pptx(pptx_path):
                 shape.is_placeholder and hasattr(shape, "image")
             ):
                 pictures.append(shape)
-        for shape in pictures:
+        for shape in [] if native_only else pictures:
             margin = (
                 shape.top + shape.height <= prs.slide_height * 0.15
                 or shape.top >= prs.slide_height * 0.85
@@ -292,6 +311,9 @@ def load_pptx(pptx_path):
                 continue
             text.append(_picture(shape.image.blob))
         docs.append(
-            Document(page_content="\n".join(text), metadata={"page": slide_num})
+            Document(
+                page_content="\n".join(text),
+                metadata={"page": slide_num, "native_grid_version": 2},
+            )
         )
     return docs

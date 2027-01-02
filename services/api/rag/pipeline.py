@@ -3,6 +3,7 @@
 import json
 import re
 from functools import partial
+from pathlib import Path
 from .metrics import timed
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage
@@ -18,7 +19,7 @@ from .vectors import dense_index
 from .listed_table import listed_table
 from .csv_lookup import csv_answer
 from .csv_analysis import calculate
-from .quick_tables import Lookup, quick_answer
+from .quick_tables import Lookup, quick_answer, exact_rows
 from .sections import Sections
 from .catalog import catalog, match_tables, previous_table
 from .ranking import reranker
@@ -48,6 +49,57 @@ def _requested_pages(query, chunks):
     if {doc.metadata["start_page"] for doc in context} != pages:
         return []
     return context if sum(len(doc.page_content) for doc in context) <= 15000 else []
+
+
+def _restore_native_rows(chunks, folder):
+    """Recover table structure for old snapshots without invoking vision or rewriting vectors."""
+    directory = Path(folder)
+    if not directory.is_dir():
+        return chunks
+    manifest = directory / ".names"
+    names = json.loads(manifest.read_text("utf8")) if manifest.exists() else {}
+    legacy = {
+        d.metadata["source_file"]: d.metadata.get("file_hash")
+        for d in chunks
+        if d.metadata.get("source_file", "").lower().endswith((".docx", ".pptx"))
+        and d.metadata.get("type") != "table_row"
+        and not d.metadata.get("native_grid_version")
+    }
+    if not legacy:
+        return chunks
+    from .office import load_docx, load_pptx
+
+    for path in directory.iterdir():
+        name = names.get(path.name, path.name)
+        if name not in legacy or path.suffix.lower() not in (".docx", ".pptx"):
+            continue
+        before = len(table_documents)
+        loader = load_docx if path.suffix.lower() == ".docx" else load_pptx
+        loader(str(path), native_only=True)
+        rows = table_documents[before:]
+        if not rows:
+            continue
+        chunks = [
+            d
+            for d in chunks
+            if not (
+                d.metadata.get("source_file") == name
+                and d.metadata.get("type") == "table_row"
+                and d.metadata.get("table_title") != "Scanned table"
+            )
+        ]
+        for i, row in enumerate(rows):
+            m = row.metadata
+            m.update(
+                source_file=name,
+                file_hash=legacy[name],
+                start_page=m["page"],
+                end_page=m["page"],
+                stable_id=f"{legacy[name]}::native::{i}",
+                chunk_id=len(chunks),
+            )
+            chunks.append(row)
+    return chunks
 
 
 class KnowledgeBase:
@@ -88,7 +140,12 @@ class KnowledgeBase:
         self.by_id = {c.metadata.get("stable_id"): c for c in self.chunks}
         self.parents = parents(self.chunks)
         self.sections = Sections(self.chunks)
-        self.tables = catalog(self.chunks, self.sections)
+        structured = (
+            _restore_native_rows(self.chunks, folder)
+            if not demo and snapshot
+            else self.chunks
+        )
+        self.tables = catalog(structured, self.sections)
         self.lookups = None
         self.sheet_only = (
             bool(self.tables)
@@ -130,6 +187,7 @@ class KnowledgeBase:
         table = (
             quick_answer(query, self.lookups, evidence)
             or csv_answer(query, self.tables, evidence)
+            or exact_rows(query, self.lookups, evidence)
             or listed_table(query, self.chunks, evidence)
         )
         if table:

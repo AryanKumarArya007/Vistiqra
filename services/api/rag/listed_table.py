@@ -1,6 +1,7 @@
 """Render unambiguous whole-table requests from stored PDF cells."""
 
 import re
+import json
 
 from .citations import references, render
 from .continuations import _index, _page
@@ -91,6 +92,8 @@ def verified_table(chain, headers, heading_text, decisions=None, evidence=None):
         source = dict(
             file=ref["source_file"], page=ref["start_page"], rows=[], quotes=[]
         )
+        if source["file"].lower().endswith(".docx"):
+            source["table"] = group[0].metadata.get("table_id")
         positions = sorted(row.metadata["row_number"] for row in group)
         if positions != list(range(positions[0], positions[0] + len(group))):
             return UNVERIFIED
@@ -107,11 +110,22 @@ def verified_table(chain, headers, heading_text, decisions=None, evidence=None):
             source["rows"].append(
                 row.metadata.get("source_row", row.metadata["row_number"])
             )
-            if source["file"].lower().endswith(".pdf"):
+            if source["file"].lower().endswith((".pdf", ".docx", ".pptx")):
                 source["quotes"].extend(
                     str(value) for _, _, value in fields if len(str(value)) >= 5
                 )
-            lines.append("| " + " | ".join(cells) + f" {citation} |")
+            spans = json.loads(row.metadata.get("column_spans", "{}"))
+            if spans and len(included) == 1:
+                lines = lines[:2]
+                col = 0
+                while col < len(headers):
+                    width = spans.get(str(col), 1)
+                    label = " + ".join(_cell(h) for h in headers[col : col + width])
+                    lines.append(f"- **{label}** — {cells[col] or 'Unspecified'}")
+                    col += width
+                lines.extend(["", citation])
+            else:
+                lines.append("| " + " | ".join(cells) + f" {citation} |")
             emitted.add(key)
         if evidence is not None and source["rows"]:
             evidence.append(source)

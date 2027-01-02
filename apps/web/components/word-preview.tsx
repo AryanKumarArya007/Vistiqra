@@ -9,6 +9,7 @@ html { overscroll-behavior: contain; }
 body { margin: 0; }
 .docx-wrapper { background: transparent !important; padding: 0 !important; width: max-content; margin: auto; }
 .docx-wrapper > section.docx { margin-bottom: 12px !important; box-shadow: none !important; }
+tr[data-row-hit] > td { box-shadow: inset 0 0 0 2px #ca8115; background-color:#ffedbc!important; }
 mark { background: #ffe383; color: #241907; }
 </style><body></body>`;
 
@@ -17,7 +18,19 @@ function highlight(root: HTMLElement, focus?: Focus) {
   const doc = root.ownerDocument;
   for (const mark of root.querySelectorAll("mark[data-hit]"))
     mark.replaceWith(...mark.childNodes);
+  for (const row of root.querySelectorAll("[data-row-hit]"))
+    row.removeAttribute("data-row-hit");
   if (!focus) return;
+  if (focus.table && focus.rows?.length) {
+    const table =
+      root.querySelectorAll<HTMLTableElement>("article table")[focus.table - 1];
+    if (table) {
+      for (const index of focus.rows)
+        table.rows[index]?.setAttribute("data-row-hit", "");
+      const first = table.querySelector<HTMLElement>("[data-row-hit]");
+      if (first) return first;
+    }
+  }
   root.normalize();
   const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes: [Text, number][] = [];

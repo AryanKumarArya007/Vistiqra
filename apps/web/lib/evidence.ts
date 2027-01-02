@@ -3,6 +3,7 @@ export type Evidence = {
   page: number;
   quotes?: string[];
   rows?: number[];
+  table?: number;
   columns?: string[];
   boxes?: number[][];
 };
@@ -31,6 +32,9 @@ export function focusFor(
     file,
     page,
     claim,
+    ...(matches.length === 1 && matches[0].table
+      ? { table: matches[0].table }
+      : {}),
     quotes: matches.flatMap((m) => m.quotes ?? []),
     rows: matches.flatMap((m) => m.rows ?? []),
     columns: matches.flatMap((m) => m.columns ?? []),

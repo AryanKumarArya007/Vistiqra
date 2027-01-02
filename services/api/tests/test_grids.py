@@ -134,3 +134,56 @@ class Grids(TestCase):
         )
         self.assertIn("| 110 |", result)
         self.assertIn("[a.pdf | Page 1]", result)
+
+    def test_explicit_off_headers_and_shared_decisions(self):
+        from docx.oxml import OxmlElement
+        from docx.oxml.ns import qn
+        from rag.catalog import catalog
+        from rag.sections import Sections
+        from rag.quick_tables import Lookup, exact_rows
+
+        book = Document()
+        book.add_heading("7. Workshop Calendar", 1)
+        book.add_paragraph("Spring")
+        t = book.add_table(rows=4, cols=4)
+        for i, values in enumerate(
+            [
+                ["Session", "City", "Plan", "Review"],
+                ["Drawing", "Kyoto", "Pending", ""],
+                ["Music", "Rome", "Approved", ""],
+                ["Coding", "Lima", "Final", "Final"],
+            ]
+        ):
+            flag = OxmlElement("w:tblHeader")
+            if i:
+                flag.set(qn("w:val"), ["", "off", "false", "0"][i])
+            t.rows[i]._tr.get_or_add_trPr().append(flag)
+            for cell, value in zip(t.rows[i].cells, values):
+                cell.text = value
+        t.cell(1, 2).merge(t.cell(1, 3)).text = "Pending"
+        t.cell(2, 2).merge(t.cell(3, 2)).text = "Approved"
+        path = self.path / "calendar.docx"
+        book.save(path)
+        self.office.load_docx(str(path))
+        for i, row in enumerate(table_documents):
+            row.metadata.update(stable_id=str(i), start_page=1, end_page=1)
+        index = [Lookup(t) for t in catalog(table_documents, Sections(table_documents))]
+        self.assertEqual(len(table_documents), 3)
+        for query in [
+            "show the pending session in Workshop Calendar",
+            "which session is pending?",
+            "details for Drawing in table 1",
+        ]:
+            evidence = []
+            result = exact_rows(query, index, evidence)
+            self.assertIn("Kyoto", result)
+            self.assertNotIn("Rome", result)
+            self.assertEqual(result.count("Pending"), 1)
+            self.assertEqual(evidence[0]["rows"], [1])
+        answer = exact_rows("Which sessions are approved?", index, [])
+        self.assertIn("Music", answer)
+        self.assertIn("Coding", answer)
+        self.assertIsNone(exact_rows("Which sessions are not approved?", index, []))
+        self.assertIsNone(
+            exact_rows("Which sessions are approved in Berlin?", index, [])
+        )

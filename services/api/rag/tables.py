@@ -81,6 +81,8 @@ def index_grid(grid, page_num, table_id, source_file, sheet=None):
         )
         if sheet:
             meta["sheet_name"] = sheet
+        if position in grid.column_spans:
+            meta["column_spans"] = json.dumps(grid.column_spans[position])
         if origins:
             meta["merge_origins"] = json.dumps(origins)
         fields = []
