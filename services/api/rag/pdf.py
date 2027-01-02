@@ -1,4 +1,5 @@
-from .tables import create_row_documents
+from .tables import index_grid
+from .grid import pdf_grid
 from .progress import report
 from .tables import detect_table_title
 from .tables import table_to_markdown
@@ -128,7 +129,7 @@ def load_pdf_with_ocr(pdf_path):
                 try:
                     plumber_page = pdf_plumber.pages[page_num]
 
-                    tables = plumber_page.extract_tables(
+                    tables = plumber_page.find_tables(
                         table_settings={
                             "vertical_strategy": "lines",
                             "horizontal_strategy": "lines",
@@ -144,15 +145,14 @@ def load_pdf_with_ocr(pdf_path):
                     for table_idx, table in enumerate(tables):
                         table_title = detect_table_title(text, table_idx + 1)
 
-                        create_row_documents(
-                            table,
+                        grid = pdf_grid(table, table_title)
+                        index_grid(
+                            grid,
                             page_num + 1,
                             table_idx + 1,
-                            table_title,
                             os.path.basename(pdf_path),
                         )
-
-                        markdown_table = table_to_markdown(table)
+                        markdown_table = table_to_markdown(grid.rows)
 
                         if markdown_table.strip():
                             page_text += "\n\n" + markdown_table

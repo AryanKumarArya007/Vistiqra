@@ -5,7 +5,9 @@ from PIL import Image, UnidentifiedImageError
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 from pptx.enum.shapes import MSO_SHAPE_TYPE
-from .tables import table_documents
+from .tables import table_documents, index_grid
+from .grid import sheet_grids, word_grid
+from docx.table import Table as WordTable
 from .vision import smart_image_to_text
 from docx import Document as DocxDocument
 from langchain_core.documents import Document
@@ -43,6 +45,7 @@ def _word_parts(doc):
 def load_docx(docx_path):
     doc = DocxDocument(docx_path)
     text = []
+    table_id = 0
     for root, part, margin in _word_parts(doc):
         for node in root:
             if node.tag == qn("w:p"):
@@ -59,13 +62,17 @@ def load_docx(docx_path):
                         ):
                             text.append(target)
             elif node.tag == qn("w:tbl"):
-                for row in node.findall(qn("w:tr")):
-                    cells = [
-                        " ".join(t.text or "" for t in cell.iter(qn("w:t")))
-                        for cell in row.findall(qn("w:tc"))
-                    ]
-                    if any(cells):
-                        text.append(" | ".join(cells))
+                table_id += 1
+                title = (
+                    text[-1]
+                    if text and len(text[-1]) < 100 and "|" not in text[-1]
+                    else f"Table {table_id}"
+                )
+                grid = word_grid(WordTable(node, doc), title)
+                index_grid(grid, 1, table_id, os.path.basename(docx_path))
+                if grid.title != title:
+                    text.append(grid.title)
+                text.extend(" | ".join(row) for row in grid.rows)
             for drawing in node.iter(qn("w:drawing")):
                 extent = drawing.find(".//" + qn("wp:extent"))
                 # Word stores displayed size in English Metric Units.
@@ -94,88 +101,15 @@ def load_xlsx(xlsx_path):
 
     docs = []
 
-    page_no = 0
-
-    for sheet in workbook.worksheets:
+    for page_no, sheet in enumerate(workbook.worksheets):
         rows_text = []
-
-        # CELL DATA EXTRACTION
-
-        for row in sheet.iter_rows(values_only=True):
-            row_values = []
-
-            for cell in row:
-                row_values.append(str(cell) if cell is not None else "")
-
-            if any(v.strip() for v in row_values):
-                rows_text.append(" | ".join(row_values))
-        # PER-ROW DOCUMENTS FOR METADATA SEARCH
-        # Mirrors what create_row_documents() does for PDF tables.
-        # First row is treated as the header row.
-
-        all_rows = list(sheet.iter_rows(values_only=True))
-
-        if len(all_rows) >= 2:
-            headers = [
-                str(h).strip() if h is not None else f"Col{i}"
-                for i, h in enumerate(all_rows[0])
-            ]
-
-            for row_idx, row in enumerate(all_rows[1:], start=1):
-                row_text_parts = []
-                dynamic_metadata = {}
-
-                for col_idx, cell in enumerate(row):
-                    header = (
-                        headers[col_idx] if col_idx < len(headers) else f"Col{col_idx}"
-                    )
-                    value = str(cell).strip() if cell is not None else ""
-
-                    row_text_parts.append(f"{header}: {value}")
-
-                    clean_header = (
-                        header.replace(" ", "_").replace("/", "_").replace("-", "_")
-                    )
-                    dynamic_metadata[f"col_{col_idx}_{clean_header}"] = value
-
-                    numeric_match = re.findall(r"-?\d+(?:\.\d+)?", value)
-                    if numeric_match:
-                        numbers = [float(x) for x in numeric_match]
-                        dynamic_metadata[f"num_{col_idx}_count"] = len(numbers)
-                        dynamic_metadata[f"num_{col_idx}_min"] = min(numbers)
-                        dynamic_metadata[f"num_{col_idx}_max"] = max(numbers)
-                        dynamic_metadata[f"num_{col_idx}_sum"] = sum(numbers)
-                        dynamic_metadata[f"num_{col_idx}_values"] = ",".join(
-                            map(str, numbers)
-                        )
-
-                row_numbers = []
-                for key, val in dynamic_metadata.items():
-                    if key.endswith("_values"):
-                        for n in val.split(","):
-                            try:
-                                row_numbers.append(float(n))
-                            except ValueError:
-                                pass
-
-                row_meta = {
-                    "page": page_no,
-                    "source_file": os.path.basename(xlsx_path),
-                    "sheet_name": sheet.title,
-                    "type": "table_row",
-                    "table_id": page_no + 1,
-                    "table_title": sheet.title,
-                    "row_number": row_idx,
-                    "row_numeric_count": len(row_numbers),
-                    "row_numeric_min": min(row_numbers) if row_numbers else None,
-                    "row_numeric_max": max(row_numbers) if row_numbers else None,
-                    "row_numeric_sum": sum(row_numbers) if row_numbers else None,
-                }
-                row_meta.update(dynamic_metadata)
-
-                table_documents.append(
-                    Document(page_content="\n".join(row_text_parts), metadata=row_meta)
-                )
+        for table_id, grid in enumerate(sheet_grids(sheet), 1):
+            index_grid(
+                grid, page_no, table_id, os.path.basename(xlsx_path), sheet.title
+            )
+            if grid.title != sheet.title:
+                rows_text.append(grid.title)
+            rows_text.extend(" | ".join(row) for row in grid.rows)
         # Include drawings anchored beyond the populated cells.
         for image in sheet._images:
             rows_text.append(_picture(image._data()))
@@ -193,8 +127,7 @@ def load_xlsx(xlsx_path):
             )
         )
 
-        page_no += 1
-
+    workbook.close()
     return docs
 
 

@@ -47,7 +47,7 @@ def catalog(chunks, sections):
         if not headers:
             continue
         title = (
-            first.metadata.get("sheet_name") or first.metadata.get("table_title") or ""
+            first.metadata.get("table_title") or first.metadata.get("sheet_name") or ""
         )
         lines = sections.by_page[file, number]
         for line, section in lines:

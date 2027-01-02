@@ -104,7 +104,9 @@ def verified_table(chain, headers, heading_text, decisions=None, evidence=None):
             if key not in included:
                 continue
             cells = [_cell(value) for _, _, value in fields]
-            source["rows"].append(row.metadata["row_number"])
+            source["rows"].append(
+                row.metadata.get("source_row", row.metadata["row_number"])
+            )
             if source["file"].lower().endswith(".pdf"):
                 source["quotes"].extend(
                     str(value) for _, _, value in fields if len(str(value)) >= 5

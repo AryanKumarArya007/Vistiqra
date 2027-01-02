@@ -1,0 +1,96 @@
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+import fitz
+from openpyxl import Workbook
+from docx import Document
+from rag.tables import table_documents
+from rag.listed_table import _cells
+
+
+class Grids(TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name)
+        table_documents.clear()
+        self.addCleanup(table_documents.clear)
+        with patch.dict(os.environ, AI_API_KEY="offline"):
+            from rag import pdf, office
+        self.office = office
+        self.pdf = pdf
+
+    def test_sheet_separated_tables_and_offsets(self):
+        w = Workbook()
+        s = w.active
+        s.append(["Region", "Q1", None, None, "Item", "Cost"])
+        s.append([None, "Sales", "Fees", None, "Bag", 9])
+        s.append(["North", 50, 4])
+        s.append([None, 60, None])
+        s.merge_cells("A1:A2")
+        s.merge_cells("B1:C1")
+        s.merge_cells("A3:A4")
+        s.append([])
+        s.append(["Stock", "Count"])
+        s.append(["Book", 25])
+        s["Z999"].number_format = "0%"
+        path = self.path / "a.xlsx"
+        w.save(path)
+        self.office.load_xlsx(str(path))
+        self.assertEqual(len(table_documents), 4)
+        self.assertEqual(len({d.metadata["table_id"] for d in table_documents}), 3)
+        self.assertEqual(
+            _cells(table_documents[1]),
+            [(0, "Region", "North"), (1, "Q1 / Sales", "60"), (2, "Q1 / Fees", "")],
+        )
+        self.assertEqual(table_documents[-1].metadata["source_row"], 6)
+
+    def test_word_merged_rows_and_columns(self):
+        d = Document()
+        d.add_paragraph("Quarterly sales")
+        t = d.add_table(rows=4, cols=3)
+        t.cell(0, 0).merge(t.cell(1, 0)).text = "Area"
+        t.cell(0, 1).merge(t.cell(0, 2)).text = "Q2"
+        t.cell(1, 1).text = "Cost"
+        t.cell(1, 2).text = "Units"
+        t.cell(2, 0).merge(t.cell(3, 0)).text = "East"
+        t.cell(2, 1).text = "7"
+        t.cell(3, 2).text = "15"
+        path = self.path / "a.docx"
+        d.save(path)
+        self.office.load_docx(str(path))
+        self.assertEqual(len(table_documents), 2)
+        self.assertEqual(
+            _cells(table_documents[-1]),
+            [(0, "Area", "East"), (1, "Q2 / Cost", ""), (2, "Q2 / Units", "15")],
+        )
+
+    def test_pdf_geometry_distinguishes_blank_from_merged(self):
+        path = self.path / "a.pdf"
+        with fitz.open() as d:
+            p = d.new_page()
+            for x, y in [(50, 50), (150, 50), (250, 90), (350, 50)]:
+                p.draw_line((x, y), (x, 210))
+            for y, x in [(50, 50), (90, 150), (130, 50), (170, 150), (210, 50)]:
+                p.draw_line((x, y), (350, y))
+            for x, y, v in [
+                (60, 70, "Region"),
+                (160, 70, "Q1"),
+                (160, 110, "Sales"),
+                (260, 110, "Fees"),
+                (60, 150, "North"),
+                (160, 150, "50"),
+                (160, 190, "60"),
+            ]:
+                p.insert_text((x, y), v)
+            d.save(path)
+        with patch.object(self.pdf, "smart_image_to_text") as vision:
+            self.pdf.load_pdf_with_ocr(str(path))
+            vision.assert_not_called()
+        self.assertEqual(len(table_documents), 2)
+        self.assertEqual(
+            _cells(table_documents[1]),
+            [(0, "Region", "North"), (1, "Q1 / Sales", "60"), (2, "Q1 / Fees", "")],
+        )

@@ -60,85 +60,45 @@ def table_to_markdown(table):
     return markdown
 
 
-def create_row_documents(
-    table, page_num, table_id, table_title="Unknown Table", source_file="Unknown"
-):
+def index_grid(grid, page_num, table_id, source_file, sheet=None):
+    """Store exact values, row provenance and merge anchors as scalar metadata."""
+    import json
 
-    global table_documents
-
-    if not table or len(table) < 2:
+    if not grid.rows:
         return
-
-    headers = []
-
-    for h in table[0]:
-        if h is None:
-            headers.append("Unknown")
-        else:
-            headers.append(str(h).strip())
-
-    for row_idx, row in enumerate(table[1:], start=1):
-        row_text_parts = []
-        dynamic_metadata = {}
-
-        for col_idx, cell in enumerate(row):
-            header = headers[col_idx]
-
-            value = ""
-
-            if cell is not None:
-                value = str(cell).strip()
-
-            row_text_parts.append(f"{header}: {value}")
-
-            clean_header = header.replace(" ", "_").replace("/", "_").replace("-", "_")
-
-            dynamic_metadata[f"col_{col_idx}_{clean_header}"] = value
-
-            # NUMERIC METADATA
-
-            numeric_match = re.findall(r"-?\d+(?:\.\d+)?", value)
-
-            if numeric_match:
-                numbers = [float(x) for x in numeric_match]
-
-                dynamic_metadata[f"num_{col_idx}_count"] = len(numbers)
-
-                dynamic_metadata[f"num_{col_idx}_min"] = min(numbers)
-
-                dynamic_metadata[f"num_{col_idx}_max"] = max(numbers)
-
-                dynamic_metadata[f"num_{col_idx}_sum"] = sum(numbers)
-
-                dynamic_metadata[f"num_{col_idx}_values"] = ",".join(map(str, numbers))
-
-        row_text = "\n".join(row_text_parts)
-
-        row_numbers = []
-
-        for key, value in dynamic_metadata.items():
-            if key.endswith("_values"):
-                nums = value.split(",")
-
-                for n in nums:
-                    try:
-                        row_numbers.append(float(n))
-                    except:
-                        pass
-
-        metadata = {
-            "page": page_num,
-            "source_file": source_file,
-            "type": "table_row",
-            "table_id": table_id,
-            "table_title": table_title,
-            "row_number": row_idx,
-            "row_numeric_count": len(row_numbers),
-            "row_numeric_min": min(row_numbers) if row_numbers else None,
-            "row_numeric_max": max(row_numbers) if row_numbers else None,
-            "row_numeric_sum": sum(row_numbers) if row_numbers else None,
-        }
-
-        metadata.update(dynamic_metadata)
-
-        table_documents.append(Document(page_content=row_text, metadata=metadata))
+    headers = grid.rows[0]
+    for number, (row, position, origins) in enumerate(
+        zip(grid.rows[1:], grid.positions, grid.origins, strict=True), 1
+    ):
+        meta = dict(
+            page=page_num,
+            source_file=source_file,
+            type="table_row",
+            table_id=table_id,
+            table_title=grid.title,
+            row_number=number,
+            source_row=position,
+        )
+        if sheet:
+            meta["sheet_name"] = sheet
+        if origins:
+            meta["merge_origins"] = json.dumps(origins)
+        fields = []
+        for col, (header, value) in enumerate(zip(headers, row, strict=True)):
+            meta[f"col_{col}_{header}"] = value
+            if value:
+                fields.append(f"{header}: {value}")
+        nums = [
+            float(n)
+            for v in row
+            for n in re.findall(r"-?\d+(?:\.\d+)?", v)
+            if len(n) < 100
+        ]
+        if nums:
+            meta.update(
+                row_numeric_min=min(nums),
+                row_numeric_max=max(nums),
+                row_numeric_sum=sum(nums),
+                row_numeric_count=len(nums),
+            )
+        table_documents.append(Document(page_content="\n".join(fields), metadata=meta))
