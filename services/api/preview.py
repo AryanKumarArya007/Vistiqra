@@ -83,9 +83,15 @@ def render_preview(data, name, page, *, layout=False, ocr=None):
     if ext == ".xlsx":
         from openpyxl import load_workbook
 
-        book = load_workbook(stream, read_only=True, data_only=True, keep_links=False)
+        book = load_workbook(
+            stream, read_only=not layout, data_only=True, keep_links=False
+        )
         try:
             sheet = book.worksheets[_page(page, len(book.worksheets))]
+            if layout:
+                from sheet_preview import sheet_layout
+
+                return JSONResponse(sheet_layout(sheet))
             rows = [
                 ["" if v is None else str(v) for v in row]
                 for row in sheet.iter_rows(values_only=True)
@@ -128,5 +134,34 @@ def render_preview(data, name, page, *, layout=False, ocr=None):
     if ext == ".html":
         from bs4 import BeautifulSoup
 
-        text = BeautifulSoup(text, "html.parser").get_text("\n", strip=True)
+        tree = BeautifulSoup(text, "html.parser")
+        if layout:
+            for node in tree.find_all(
+                [
+                    "script",
+                    "iframe",
+                    "frame",
+                    "object",
+                    "embed",
+                    "meta",
+                    "base",
+                    "link",
+                    "form",
+                ]
+            ):
+                node.decompose()
+            for node in tree.find_all(True):
+                for attr in list(node.attrs):
+                    if attr.startswith("on") or attr in (
+                        "href",
+                        "action",
+                        "srcdoc",
+                        "target",
+                        "formaction",
+                        "ping",
+                        "xlink:href",
+                    ):
+                        del node.attrs[attr]
+            return JSONResponse(dict(html=str(tree), text=text))
+        text = tree.get_text("\n", strip=True)
     return JSONResponse(dict(text=text))

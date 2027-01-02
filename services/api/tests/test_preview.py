@@ -96,3 +96,32 @@ class PreviewTest(unittest.TestCase):
         doc.add_paragraph("Schedule")
         doc.add_table(rows=1, cols=1).cell(0, 0).text = "Friday"
         self.assertEqual(show(doc, "test.docx", 1)["text"], "Schedule\nFriday")
+
+    def test_spreadsheet_layout_and_html_rendering(self):
+        from openpyxl.styles import PatternFill
+
+        book = Workbook()
+        sheet = book.active
+        sheet["A1"] = "Group"
+        sheet["A1"].fill = PatternFill("solid", fgColor="AABBCC")
+        sheet.merge_cells("A1:C1")
+        sheet["B2"] = 0.312
+        sheet["B2"].number_format = "0.0%"
+        data = io.BytesIO()
+        book.save(data)
+        result = json.loads(
+            render_preview(data.getvalue(), "book.xlsx", 1, layout=True).body
+        )
+        self.assertEqual(result["rows"][1][1], "31.2%")
+        info = result["workbook"]
+        self.assertEqual(info["merges"], [[0, 0, 1, 3]])
+        self.assertEqual(
+            info["styles"][str(info["ids"]["0,0"])]["backgroundColor"], "#AABBCC"
+        )
+        html = json.loads(
+            render_preview(
+                b"<h2>Title</h2><script>ignored</script>", "note.html", 1, layout=True
+            ).body
+        )
+        self.assertEqual(html["html"], "<h2>Title</h2>")
+        self.assertIn("script", html["text"])

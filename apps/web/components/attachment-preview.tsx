@@ -14,6 +14,8 @@ import {
   ZoomOut,
 } from "lucide-react";
 import type { Chat } from "@/lib/client";
+import { SheetPreview, type Workbook } from "./sheet-preview";
+import { SlidePreview } from "./slide-preview";
 import { WordPreview } from "./word-preview";
 import { PreviewWindow } from "./preview-handles";
 
@@ -24,6 +26,10 @@ type FileInfo = Pick<Chat["files"][number], "name" | "pages" | "digest"> & {
 };
 type Content = {
   word?: Blob;
+  deck?: ArrayBuffer;
+  workbook?: Workbook;
+  html?: string;
+  pdf?: string;
   image?: string;
   words?: Word[];
   rows?: string[][];
@@ -120,7 +126,15 @@ function HighlightedPage({
   );
 }
 
-function HighlightedText({ text, focus }: { text: string; focus?: Focus }) {
+function HighlightedText({
+  text,
+  focus,
+  zoom,
+}: {
+  text: string;
+  focus?: Focus;
+  zoom: number;
+}) {
   const ref = useRef<HTMLPreElement>(null);
   const spans = useMemo(() => ranges(text, focus), [text, focus]);
   useLayoutEffect(() => reveal(ref.current), [spans]);
@@ -140,7 +154,11 @@ function HighlightedText({ text, focus }: { text: string; focus?: Focus }) {
       {focus && !spans.length && (
         <div className="source-note">No exact passage could be located.</div>
       )}
-      <pre ref={ref} className="page-text">
+      <pre
+        ref={ref}
+        className="page-text"
+        style={{ fontSize: (14 * zoom) / 100 }}
+      >
         {parts}
         {text.slice(offset)}
       </pre>
@@ -279,6 +297,7 @@ function Sheet({
 }
 
 function PageContent({
+  alternate,
   id,
   file,
   page,
@@ -286,30 +305,48 @@ function PageContent({
   focus,
 }: {
   id: string;
+  alternate: boolean;
   file: FileInfo;
   page: number;
   zoom: number;
   focus?: Focus;
 }) {
   const [data, setData] = useState<Content>();
+  const extension = file.name.split(".").pop()?.toLowerCase();
+  const requestPage = extension === "pptx" && !alternate ? 1 : page;
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     let image: string | undefined;
     (async () => {
-      if (/\.docx$/i.test(file.name)) {
+      if (
+        (!alternate && (extension === "docx" || extension === "pptx")) ||
+        (alternate && (extension === "csv" || extension === "pdf"))
+      ) {
         const response = file.publicUrl
           ? await fetch(file.publicUrl, { signal: controller.signal })
           : await readFile(id, file.digest, 1, true, controller.signal);
-        if (!response.ok) throw Error("Could not open the Word document.");
-        const word = await response.blob();
-        if (!controller.signal.aborted) setData({ word });
+        if (!response.ok) throw Error("Could not open the original file.");
+        const blob = await response.blob();
+        if (controller.signal.aborted) return;
+        if (extension === "pdf") {
+          image = URL.createObjectURL(
+            new Blob([blob], { type: "application/pdf" }),
+          );
+          setData({ pdf: image });
+        } else if (extension === "csv") {
+          const text = await blob.text();
+          if (!controller.signal.aborted) setData({ text });
+        } else if (extension === "pptx") {
+          const deck = await blob.arrayBuffer();
+          if (!controller.signal.aborted) setData({ deck });
+        } else setData({ word: blob });
         return;
       }
       if (file.publicUrl) {
         const content = await publicPage(
           file.publicUrl,
-          page,
+          requestPage,
           controller.signal,
         );
         if (!controller.signal.aborted) setData(content);
@@ -318,7 +355,7 @@ function PageContent({
       const response = await readFile(
         id,
         file.digest,
-        page,
+        requestPage,
         false,
         controller.signal,
       );
@@ -338,7 +375,16 @@ function PageContent({
       controller.abort();
       if (image) URL.revokeObjectURL(image);
     };
-  }, [id, file.digest, file.name, page, file.publicUrl, retry]);
+  }, [
+    id,
+    file.digest,
+    file.name,
+    requestPage,
+    extension,
+    alternate,
+    file.publicUrl,
+    retry,
+  ]);
   if (!data)
     return (
       <div className="note" role="status">
@@ -359,6 +405,40 @@ function PageContent({
           Retry preview
         </button>
       </div>
+    );
+  if (data.deck)
+    return (
+      <SlidePreview file={data.deck} page={page} zoom={zoom} focus={focus} />
+    );
+  if (data.pdf)
+    return (
+      <iframe
+        title="PDF reader"
+        style={{ border: 0 }}
+        src={data.pdf + "#page=" + page}
+      />
+    );
+  if (data.html !== undefined && !alternate)
+    return (
+      <iframe
+        title="HTML document"
+        sandbox=""
+        style={{ background: "white", border: 0 }}
+        srcDoc={
+          `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>html{zoom:${zoom / 100}}</style>` +
+          data.html
+        }
+      />
+    );
+  if (data.workbook && data.rows && !alternate)
+    return (
+      <SheetPreview
+        rows={data.rows}
+        book={data.workbook}
+        label={data.label}
+        zoom={zoom}
+        focus={focus}
+      />
     );
   if (data.word)
     return <WordPreview file={data.word} focus={focus} zoom={zoom} />;
@@ -382,9 +462,10 @@ function PageContent({
     );
   return (
     <HighlightedText
+      zoom={zoom}
       focus={focus}
       text={
-        data.text?.trim() ||
+        data.text ||
         "No readable text here. Download the original to see its layout."
       }
     />
@@ -413,17 +494,19 @@ export function AttachmentPreview({
     ? file.pages
     : 1;
   const label = ext === "pptx" ? "Slide" : ext === "xlsx" ? "Sheet" : "Page";
-  const visual = [
-    "docx",
-    "pdf",
-    "png",
-    "jpg",
-    "jpeg",
-    "tiff",
-    "tif",
-    "bmp",
-    "webp",
-  ].includes(ext);
+  const [alternate, setAlternate] = useState(false);
+  useEffect(() => setAlternate(false), [file.digest, focus]);
+  const alternative: Record<string, string> = {
+    xlsx: "Search rows",
+    docx: "Text view",
+    pptx: "Text view",
+    csv: "CSV source",
+    html: "HTML source",
+    pdf: "PDF reader",
+  };
+  const visual =
+    !(alternate && ["pdf", "xlsx"].includes(ext)) &&
+    !(ext === "csv" && !alternate);
   async function download() {
     setError("");
     try {
@@ -470,8 +553,16 @@ export function AttachmentPreview({
           {error}
         </div>
       )}
-      {(pages > 1 || visual) && (
+      {(pages > 1 || visual || alternative[ext]) && (
         <div className="page-tools">
+          {alternative[ext] && (
+            <button
+              aria-pressed={alternate}
+              onClick={() => setAlternate((v) => !v)}
+            >
+              {alternate ? "Document view" : alternative[ext]}
+            </button>
+          )}
           {pages > 1 && (
             <>
               <button
@@ -482,7 +573,25 @@ export function AttachmentPreview({
                 <ChevronLeft size={16} />
               </button>
               <span>
-                {label} {page} / {pages}
+                {label}{" "}
+                <input
+                  type="number"
+                  key={page}
+                  defaultValue={page}
+                  min={1}
+                  max={pages}
+                  aria-label={"Go to " + label.toLowerCase()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                  onBlur={(e) => {
+                    const value = e.currentTarget.valueAsNumber;
+                    if (Number.isInteger(value) && value > 0 && value <= pages)
+                      go(value);
+                    else e.currentTarget.value = String(page);
+                  }}
+                />{" "}
+                / {pages}
               </span>
               <button
                 aria-label="Next page"
@@ -518,7 +627,13 @@ export function AttachmentPreview({
       )}
       <PageContent
         focus={ext === "csv" || focus?.page === page ? focus : undefined}
-        key={page}
+        alternate={alternate}
+        key={[
+          id,
+          file.digest,
+          alternate,
+          ext === "pptx" && !alternate ? 1 : page,
+        ].join(":")}
         id={id}
         file={file}
         page={page}
