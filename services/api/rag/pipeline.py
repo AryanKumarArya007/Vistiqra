@@ -17,6 +17,7 @@ from .vectors import dense_index
 from .listed_table import listed_table
 from .csv_lookup import csv_answer
 from .csv_analysis import calculate
+from .quick_tables import Lookup, quick_answer
 from .sections import Sections
 from .catalog import catalog, match_tables, previous_table
 from .ranking import reranker
@@ -64,6 +65,17 @@ class KnowledgeBase:
         self.parents = parents(self.chunks)
         self.sections = Sections(self.chunks)
         self.tables = catalog(self.chunks, self.sections)
+        self.lookups = None
+        self.sheet_only = (
+            bool(self.tables)
+            and not demo
+            and all(
+                d.metadata.get("source_file", "")
+                .lower()
+                .endswith((".xlsx", ".csv", ".xls"))
+                for d in self.chunks
+            )
+        )
         # Every passage fits in one prompt. Ranking cannot add evidence here.
         self.direct = (
             not demo
@@ -73,20 +85,28 @@ class KnowledgeBase:
         )
         if self.direct:
             return
+        if self.sheet_only:
+            # Delay vectorization until a question actually needs semantic retrieval.
+            self.retriever = None
+            return
         self.bm25 = lexical_index(self.chunks)
         if not demo:
             self.retriever = dense_index(self.chunks)
 
     def close(self):
-        if not self.demo and not self.direct:
+        if not self.demo and not self.direct and self.retriever is not None:
             self.retriever.vectorstore._client.close()
         table_documents.clear()
 
     def ask(self, query, history):
         evidence = []
         generate = partial(answer, evidence=evidence)
-        table = csv_answer(query, self.tables, evidence) or listed_table(
-            query, self.chunks, evidence
+        if self.lookups is None:
+            self.lookups = [Lookup(t) for t in self.tables]
+        table = (
+            quick_answer(query, self.lookups, evidence)
+            or csv_answer(query, self.tables, evidence)
+            or listed_table(query, self.chunks, evidence)
         )
         if table:
             return {"text": table, "raw": table, "evidence": evidence}
@@ -102,11 +122,10 @@ class KnowledgeBase:
             )
             return {"text": text, "raw": raw, "evidence": evidence}
         previous = previous_table(history, self.tables)
-        matches = (
-            match_tables(query, self.tables, reranker(), previous)
-            if self.tables
-            else []
-        )
+        if len(self.tables) <= 4:
+            matches = [(t, 0) for t in self.tables]
+        else:
+            matches = match_tables(query, self.tables, reranker(), previous)
         mode, selected, condition, alternatives = plan(
             llm, query, history, matches, previous
         )
@@ -121,6 +140,9 @@ class KnowledgeBase:
             if sum(len(d.page_content) for d in parts) <= 15000:
                 text, raw = generate(query, parts, messages)
                 return {"text": text, "raw": raw, "evidence": evidence}
+        if self.sheet_only and self.retriever is None:
+            self.bm25 = lexical_index(self.chunks)
+            self.retriever = dense_index(self.chunks)
         docs = search(query, self.retriever, self.bm25, self.chunks, alternatives)
         for table, score in matches:
             if score > 0 and table.first not in docs:

@@ -15,6 +15,14 @@ Vision analysis starts with 2,048 output tokens. Only an explicit output limit o
 
 The model worker keeps weights in memory and opens one chat index at a time. Each local chat has private reusable page outputs, file extractions, chunks and vectors. Adding a file builds a separate index for the new file set. Cache entries are scoped to the configuration and code signature. Changing either can require reprocessing. Existing snapshots remain readable. The local cache disappears when its chat directory is erased or an ephemeral host resets. Only the original uploads and JSON snapshots use the optional remote storage.
 
+## Spreadsheet and table questions
+
+Excel and CSV chats with recognized tables open without building a vector index. The first question needing semantic retrieval builds it on demand. Exact column and value lookups, counts, rankings and supported grouped calculations can run directly on the stored cells. More complex wording can use a model to select a table and propose a bounded calculation. Python validates the plan and applies it to the full table. Semantic judgments can still require multiple model calls.
+
+The loaders use Excel merge ranges, Word grid spans and PDF cell boundaries to distinguish merged values from blank cells. Stacked headers become paths such as `Q1 / Sales`. Vertically merged numeric cells count once per group. Sheet and table names can disambiguate requests. Excel uses the workbook’s last saved formula results. Recalculate and save workbooks with stale formula results before upload.
+
+For example, try “total sales by region”, “top 5 products by units” or “average Q1 sales for North”. Table detection uses layout cues. Borderless PDFs, missing headers, complex subtotals and scans may require checking the original. Re-upload in a new chat to extract tables from files indexed with older loaders.
+
 ## Historical three-document regression check before selective vision
 
 The Windows test used two PDFs and one DOCX from the same saved chat. The PDFs had 20 pages in total. All 11 images routed through the original vision path matched by hash. The other pages retained the existing text path.

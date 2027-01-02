@@ -1,6 +1,7 @@
-"""Translate requests to a bounded set of operations over indexed CSV cells."""
+"""Translate requests to a bounded set of operations over indexed table cells."""
 
 import re
+import json
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 from typing import Literal
@@ -13,11 +14,16 @@ from .listed_table import _cell, _cells, UNVERIFIED
 
 
 CSV_PLAN = """
-CSV override: use mode "calculate" for CSV statistics, sums, means, min/max,
+For any structured table use mode "calculate" for exact row and cell lookups,
+statistics, sums, means, min/max,
 counts, rankings, grouped comparisons and filtered lists, even when other
 modes above would apply. Include table ID and a "calculation" object:
 {"columns":["label"],"metrics":[["avg","cost"]],"where":[[["status","=","Active"],["cost",">",5]]],"sort":[[1,"desc"]],"limit":3}
-Use exact column names from the selected CSV, never code or SQL.
+Use exact column names from the selected table, never code or SQL.
+For lookup questions put the requested output fields in columns, use where
+for matching records and leave metrics empty. Titles and sheet names distinguish tables.
+For conditions expressible by these operators always prefer calculate to filter.
+Never invent filter values or omit constraints. Use filter only for semantic judgments.
 columns: fields to display for individual records OR group keys if metrics
 are present. For overall aggregates use []. For individual rankings use
 the identity and numeric sort fields in columns and metrics [].
@@ -30,7 +36,7 @@ Use numeric thresholds in stored units. Preserve all conditions and negations.
 sort: pairs [zero-based output index,"desc" or "asc"], indexing columns
 followed by metrics. Rank by the requested metric, descending for highest.
 limit: positive integer for top/bottom N or 1 for a single winner, else null.
-Use [] for unused arrays. For unsupported CSV calculations use mode
+Use [] for unused arrays. For unsupported calculations use mode
 calculate with calculation null. For unrelated document requests keep original modes.
 """
 
@@ -55,7 +61,10 @@ def describe_csv(table):
         and any(re.search("[a-zA-Z]", x) for x in v)
     }
     return dict(
-        csv=table.first.metadata["source_file"],
+        file=table.first.metadata["source_file"],
+        title=table.title,
+        sheet=table.first.metadata.get("sheet_name"),
+        page=references([table.first])["DOC1"]["start_page"],
         columns=table.headers,
         values=categories,
     )
@@ -79,10 +88,10 @@ class Calculation(BaseModel):
 def _number(value):
     s = str(value).strip()
     if not re.fullmatch(
-        r"[+-]?[$€£]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)%?", s
+        r"[+-]?[$€£₹]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)%?", s
     ):
         raise ValueError("Expected a number")
-    return Decimal(re.sub(r"[,€£$%]", "", s))
+    return Decimal(re.sub(r"[,€£₹$%]", "", s))
 
 
 def _matches(value, op, target):
@@ -99,10 +108,16 @@ def _matches(value, op, target):
     return {">": a > b, "<": a < b, ">=": a >= b, "<=": a <= b}[op]
 
 
-def _aggregate(op, index, rows):
+def _aggregate(op, index, rows, origins):
     if index is None:
         return len(rows)
-    values = [row[index] for row in rows if row[index]]
+    # Count a vertically merged numeric cell once within each group.
+    unique = {}
+    for row in rows:
+        if row[index]:
+            source, position, anchors = origins[id(row)]
+            unique[source, anchors.get(str(index), position)] = row[index]
+    values = list(unique.values())
     if op == "count":
         return len(values)
     if op == "distinct":
@@ -120,6 +135,8 @@ def _display(value):
         return "—"
     if isinstance(value, Decimal):
         return format(value, ".6f").rstrip("0").rstrip(".")
+    if re.fullmatch(r"https?://[^\s<>|]+", str(value)):
+        return f"<{value}>"
     return _cell(value)
 
 
@@ -148,25 +165,36 @@ def _run(table, plan, evidence=None):
     ):
         raise ValueError("Invalid selection")
     rows = []
-    row_numbers = {}
-    seen = set()
-    for group in table.groups:
-        for doc in group:
+    sources = {}
+    origins = {}
+    total = 0
+    for group_id, group in enumerate(table.groups):
+        for number, doc in enumerate(group, 1):
             cells = _cells(doc)
-            number = doc.metadata.get("row_number")
-            if number in seen or [h for _, h, _ in cells] != table.headers:
+            if (
+                doc.metadata.get("row_number") != number
+                or [h for _, h, _ in cells] != table.headers
+            ):
                 return UNVERIFIED
-            seen.add(number)
+            total += 1
             row = [str(v).strip() for _, _, v in cells]
             if not filters or any(
                 all(_matches(row[i], op, v) for i, op, v in g) for g in filters
             ):
                 rows.append(row)
-                row_numbers[id(row)] = number
-    if seen != set(range(1, len(seen) + 1)):
-        return UNVERIFIED
-    citation = render("[DOC1]", references([table.first]))
-    summary = f"**{len(rows):,} of {len(seen):,} rows matched** {citation}"
+                sources[id(row)] = doc
+                origins[id(row)] = (
+                    group_id,
+                    doc.metadata.get("source_row", number),
+                    json.loads(doc.metadata.get("merge_origins", "{}")),
+                )
+    refs = references([group[0] for group in table.groups])
+    citation = " ".join(dict.fromkeys(render(f"[{key}]", refs) for key in refs))
+    summary = f"**{len(rows):,} of {total:,} rows matched** {citation}"
+    if table.title == "Scanned table":
+        summary += (
+            "\n\nCalculated from scanned cells. Check the original for reading errors."
+        )
     if filters:
         summary += "\n\n" + " OR ".join(
             "("
@@ -184,7 +212,7 @@ def _run(table, plan, evidence=None):
         for row in rows:
             groups[tuple(row[i] for i in keys)].append(row)
         output = [
-            list(key) + [_aggregate(op, i, group) for op, i in metrics]
+            list(key) + [_aggregate(op, i, group, origins) for op, i in metrics]
             for key, group in groups.items()
         ]
         contributors = {id(out): group for out, group in zip(output, groups.values())}
@@ -230,28 +258,39 @@ def _run(table, plan, evidence=None):
     if evidence is not None:
         columns = set(keys) | {i for _, i in metrics if i is not None}
         columns.update(i for group in filters for i, _, _ in group)
-        evidence.append(
-            dict(
-                file=table.first.metadata["source_file"],
-                page=1,
-                rows=[
-                    row_numbers[id(row)]
-                    for out in output[: plan.limit]
-                    for row in contributors[id(out)]
-                ],
-                columns=[table.headers[i] for i in sorted(columns)],
-            )
-        )
+        by_page = {}
+        for out in output[: plan.limit]:
+            for row in contributors[id(out)]:
+                doc = sources[id(row)]
+                ref = references([doc])["DOC1"]
+                page = ref["start_page"]
+                entry = by_page.setdefault(
+                    page,
+                    dict(
+                        file=ref["source_file"],
+                        page=page,
+                        rows=[],
+                        columns=[table.headers[i] for i in sorted(columns)],
+                    ),
+                )
+                entry["rows"].append(
+                    doc.metadata.get("source_row", doc.metadata["row_number"])
+                )
+                if entry["file"].lower().endswith((".pdf", ".docx")):
+                    entry.setdefault("quotes", []).extend(
+                        row[i] for i in sorted(columns) if len(row[i]) >= 4
+                    )
+        evidence.extend(by_page.values())
     return "\n".join(lines)
 
 
 def calculate(table, spec, evidence=None):
     if table is None:
-        return "Which CSV file should I use for this calculation?"
+        return "Which table should I use for this calculation?"
     try:
         return _run(table, Calculation.model_validate(spec), evidence)
     except (ValueError, InvalidOperation):
         return (
-            "I couldn't verify this calculation. Please specify the CSV columns, "
+            "I couldn't verify this calculation. Please specify the table columns, "
             "numeric values and filters you want to use."
         )

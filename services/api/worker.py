@@ -207,4 +207,8 @@ class Worker:
     def ask(self, query, history):
         self.last_progress = 0
         self.pipe.send(("ask", (query, history)))
-        return self.receive()
+        # The first semantic spreadsheet query can build a deferred dense index.
+        result=self.receive()
+        while "progress" in result:
+            result=self.receive()
+        return result
