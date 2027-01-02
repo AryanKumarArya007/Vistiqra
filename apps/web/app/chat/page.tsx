@@ -1,5 +1,5 @@
 "use client";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useEffectEvent } from "react";
 import {
   PanelLeft,
   SquarePen,
@@ -26,6 +26,7 @@ import {
   action,
   attach,
   applyStatus,
+  pastedFiles,
   clearUnread,
   recentIndicator,
   hasUnreadElsewhere,
@@ -367,7 +368,34 @@ export default function Workspace() {
       }
     });
   }
-  async function upload(list: FileList | null) {
+  const paste = useEffectEvent((event: ClipboardEvent) => {
+    if (event.defaultPrevented || modal) return;
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        target.closest(
+          'input, [role="dialog"], textarea:not(.composer textarea)',
+        ))
+    )
+      return;
+    const incoming = pastedFiles(event.clipboardData, files);
+    if (!incoming.length) return;
+    event.preventDefault();
+    if (busy || pending) {
+      report(
+        "Please paste your files again when the current request finishes.",
+      );
+      return;
+    }
+    void upload(incoming);
+  });
+  useEffect(() => {
+    document.addEventListener("paste", paste);
+    return () => document.removeEventListener("paste", paste);
+  }, []);
+
+  async function upload(list: FileList | File[] | null) {
     if (busy || pending || !list?.length) return;
     const incomingBatch = { question: "" };
     batch.current = incomingBatch;
@@ -719,7 +747,7 @@ export default function Workspace() {
                       : chat?.indexed
                         ? "All set! Your files are ready to search."
                         : "Ask a question across the files below."
-                    : "Drop files here or add them below to start a conversation."}
+                    : "Drop files here, paste them, or use Add files to get started."}
                 </p>
               </div>
             )
@@ -760,23 +788,20 @@ export default function Workspace() {
                 </button>
               </div>
             )}
-            {waiting && (
-              <div className="queued-question" role="status">
-                <span>
-                  {uploading
-                    ? "Waiting for the upload to finish. Keep this tab open."
-                    : "Question queued. You can switch chats or refresh."}
-                </span>
-                <button type="button" onClick={cancelQuestion}>
-                  Cancel
-                </button>
+            {(busy || progress || waiting) && (
+              <div className="processing-row">
+                {(busy || progress) && (
+                  <ProcessingStatus
+                    key={busy || progress}
+                    stage={busy || progress}
+                  />
+                )}
+                {waiting && (
+                  <button type="button" onClick={cancelQuestion}>
+                    Cancel
+                  </button>
+                )}
               </div>
-            )}
-            {(busy || progress) && (
-              <ProcessingStatus
-                key={busy || progress}
-                stage={busy || progress}
-              />
             )}
             <div className="composer">
               {files.length > 0 && (
@@ -842,6 +867,7 @@ export default function Workspace() {
                 />
                 <button
                   className="upload"
+                  title="Choose files or paste with Ctrl+V or ⌘V"
                   disabled={!!busy || !!pending}
                   onClick={() => input.current?.click()}
                 >

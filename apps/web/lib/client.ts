@@ -98,3 +98,39 @@ export function clearUnread(rows: RecentChat[], id: string, answer: string) {
       : row,
   );
 }
+
+// Copy file objects synchronously while the browser's paste event is active.
+export function pastedFiles(
+  data: DataTransfer | null,
+  attached: { name: string }[],
+) {
+  if (!data) return [];
+  const files = Array.from(data.files);
+  if (!files.length) {
+    for (const item of Array.from(data.items)) {
+      const file = item.kind === "file" && item.getAsFile();
+      if (file) files.push(file);
+    }
+  }
+  const names = new Set(attached.map((f) => f.name.toLowerCase()));
+  return files.map((file) => {
+    let name = file.name;
+    if (file.type.startsWith("image/") && (!name || !name.includes("."))) {
+      name = "image." + file.type.slice(6);
+    }
+    const dot = name.lastIndexOf(".");
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const suffix = dot > 0 ? name.slice(dot) : "";
+    for (let n = 2; names.has(name.toLowerCase()); n++) {
+      const ending = " (" + n + ")" + suffix;
+      name = stem.slice(0, Math.max(1, 150 - ending.length)) + ending;
+    }
+    names.add(name.toLowerCase());
+    return name === file.name
+      ? file
+      : new File([file], name, {
+          type: file.type,
+          lastModified: file.lastModified,
+        });
+  });
+}

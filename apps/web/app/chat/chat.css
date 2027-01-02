@@ -624,12 +624,20 @@ textarea {
   line-height: 1.4;
   color: #ebc59f;
 }
+.processing-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.processing-row button,
 .queued-question button {
   padding: 6px 10px;
   border-radius: 10px;
   border: 1px solid var(--line);
   color: #eee6df;
 }
+.processing-row button:hover,
 .queued-question button:hover {
   background: #ffffff12;
 }
